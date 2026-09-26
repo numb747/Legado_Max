@@ -27,6 +27,7 @@ import io.legado.app.help.book.BookTagManagement
 import io.legado.app.help.book.BookTagMatcher
 import io.legado.app.help.book.toSmartTagSnapshot
 import io.legado.app.help.config.AppConfig
+import io.legado.app.domain.model.BookShelfSort
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.ui.book.group.GroupEditDialog
@@ -34,7 +35,6 @@ import io.legado.app.ui.book.info.BookInfoActivity
 import io.legado.app.ui.book.search.SearchActivity
 import io.legado.app.ui.main.bookshelf.BaseBookshelfFragment
 import io.legado.app.ui.widget.RoundedTagBarView
-import io.legado.app.utils.cnCompare
 import io.legado.app.utils.flowWithLifecycleAndDatabaseChangeFirst
 import io.legado.app.utils.observeEvent
 import io.legado.app.utils.setEdgeEffectColor
@@ -51,7 +51,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.max
 
 /**
  * 书架界面
@@ -310,36 +309,18 @@ class BookshelfFragment2() :
         booksFlowJob?.cancel()
         booksFlowJob = viewLifecycleOwner.lifecycleScope.launch {
             // 方案A：使用轻量查询 flowShelfByGroup 替代 flowByGroup，
-            // SQL 层面已过滤 notShelf 并按 durChapterTime DESC 排序
-            appDb.bookDao.flowShelfByGroup(groupId).map { list ->
-                // 排序
-                when (AppConfig.getBookSortByGroupId(groupId)) {
-                    1 -> list.sortedByDescending {
-                        it.latestChapterTime
-                    }
-
-                    2 -> list.sortedWith { o1, o2 ->
-                        o1.name.cnCompare(o2.name)
-                    }
-
-                    3 -> list.sortedBy {
-                        it.order
-                    }
-
-                    4 -> list.sortedByDescending {
-                        max(it.latestChapterTime, it.durChapterTime)
-                    }
-
-                    else -> list // SQL 已按 durChapterTime DESC 排序，无需再排
-                }
-            }.flowWithLifecycleAndDatabaseChangeFirst(
+            // SQL 层面已过滤 notShelf 并按 durChapterTime DESC 排序；
+            // 排序口径与转换统一由 BookshelfGateway 提供（原先是三处各写一遍）
+            viewModel.bookshelfGateway.observeShelfByGroup(
+                groupId,
+                BookShelfSort.of(AppConfig.getBookSortByGroupId(groupId)),
+            ).flowWithLifecycleAndDatabaseChangeFirst(
                 viewLifecycleOwner.lifecycle,
                 Lifecycle.State.STARTED,
                 AppDatabase.BOOK_TABLE_NAME,
             ).catch {
                 AppLog.put("书架更新出错", it)
             }.conflate().flowOn(Dispatchers.Default).collect { list ->
-                // 方案A：将 BookShelfDisplay 转换为最小化 Book，供 style2 的 Any 类型 Adapter 使用
                 // 注意 flowOn 只影响上游，collect 仍运行在主线程，可安全取 context
                 val filtered = if (tagFilter == null) {
                     list
@@ -355,6 +336,7 @@ class BookshelfFragment2() :
                         )
                     }
                 }
+                // 风格 2 的 Adapter 吃 Book，走既有的一一对应搬运
                 books = filtered.map { it.toMinimalBook() }
                 booksAdapter.updateItems(groupId)
                 itemCount = getItemCount()

@@ -10,6 +10,8 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
+import io.legado.app.data.repository.BookshelfRepository
+import io.legado.app.domain.gateway.BookshelfGateway
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
@@ -39,8 +41,17 @@ import java.io.OutputStreamWriter
  * 处理书架相关的业务逻辑，包括书籍的导入、导出等功能
  */
 class BookshelfViewModel(application: Application) : BaseViewModel(application) {
+    /**
+     * 书架读路径的数据入口。
+     *
+     * 与 HomepageViewModel 的接线方式一致：没有铺 Hilt，所以在此按需构造并注入 DAO。
+     */
+    val bookshelfGateway: BookshelfGateway =
+        BookshelfRepository(appDb.bookDao, appDb.bookGroupDao)
+
     /** 添加书籍进度LiveData，-1表示完成 */
     val addBookProgressLiveData = MutableLiveData(-1)
+
     /** 添加书籍的协程任务 */
     var addBookJob: Coroutine<*>? = null
 
@@ -67,9 +78,9 @@ class BookshelfViewModel(application: Application) : BaseViewModel(application) 
                 val baseUrl = NetworkUtils.getBaseUrl(bookUrl) ?: continue
                 var source: BookSource? = null
                 val urlMatcher = AnalyzeUrl.paramPattern.matcher(bookUrl)
-                if (urlMatcher.find()) { //指定书源
+                if (urlMatcher.find()) { // 指定书源
                     val origin = GSON.fromJsonObject<AnalyzeUrl.UrlOption>(
-                        bookUrl.substring(urlMatcher.end())
+                        bookUrl.substring(urlMatcher.end()),
                     ).getOrNull()?.getOrigin()
                     try {
                         origin?.let {
@@ -82,11 +93,11 @@ class BookshelfViewModel(application: Application) : BaseViewModel(application) 
                     } catch (_: Exception) {
                     }
                 }
-                if (source == null) { //根据域名找书源
+                if (source == null) { // 根据域名找书源
                     source = appDb.bookSourceDao.getBookSourceAddBook(baseUrl)
                 }
                 if (source == null) {
-                    for (bookSource in hasBookUrlPattern) { //在所有启用的书源中查找
+                    for (bookSource in hasBookUrlPattern) { // 在所有启用的书源中查找
                         try {
                             val bs = bookSource.getBookSource()!!
                             if (bookUrl.matches(bs.bookUrlPattern!!.toRegex())) {
@@ -101,7 +112,7 @@ class BookshelfViewModel(application: Application) : BaseViewModel(application) 
                 val book = Book(
                     bookUrl = bookUrl,
                     origin = bookSource.bookSourceUrl,
-                    originName = bookSource.bookSourceName
+                    originName = bookSource.bookSourceName,
                 )
                 kotlin.runCatching {
                     WebBook.getBookInfoAwait(bookSource, book)
@@ -218,8 +229,11 @@ class BookshelfViewModel(application: Application) : BaseViewModel(application) 
                 }
                 semaphore.withPermit {
                     WebBook.preciseSearch(
-                        this, bookSourceParts, name, author,
-                        semaphore = semaphore
+                        this,
+                        bookSourceParts,
+                        name,
+                        author,
+                        semaphore = semaphore,
                     ).onSuccess {
                         val book = it.first
                         if (groupId > 0) {
@@ -237,5 +251,4 @@ class BookshelfViewModel(application: Application) : BaseViewModel(application) 
             context.toastOnUi(R.string.success)
         }
     }
-
 }

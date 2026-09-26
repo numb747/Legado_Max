@@ -4,11 +4,19 @@ import android.app.Application
 import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.EventBus
 import io.legado.app.data.appDb
+import io.legado.app.data.repository.BookshelfRepository
+import io.legado.app.domain.gateway.BookshelfGateway
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.help.config.AppConfig
 import io.legado.app.utils.postEvent
 
 class GroupViewModel(application: Application) : BaseViewModel(application) {
+    /**
+     * 书架读路径的数据入口。与 HomepageViewModel 的接线方式一致：没有铺 Hilt，
+     * 所以在此按需构造并注入 DAO。
+     */
+    val bookshelfGateway: BookshelfGateway =
+        BookshelfRepository(appDb.bookDao, appDb.bookGroupDao)
 
     fun upGroup(vararg bookGroup: BookGroup, finally: (() -> Unit)? = null) {
         execute {

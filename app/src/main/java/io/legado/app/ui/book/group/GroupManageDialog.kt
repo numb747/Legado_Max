@@ -40,7 +40,8 @@ import kotlinx.coroutines.launch
 /**
  * 书籍分组管理
  */
-class GroupManageDialog : BaseDialogFragment(R.layout.dialog_recycler_view),
+class GroupManageDialog :
+    BaseDialogFragment(R.layout.dialog_recycler_view),
     Toolbar.OnMenuItemClickListener {
 
     private val viewModel: GroupViewModel by viewModels()
@@ -76,7 +77,7 @@ class GroupManageDialog : BaseDialogFragment(R.layout.dialog_recycler_view),
 
     private fun initData() {
         lifecycleScope.launch {
-            appDb.bookGroupDao.flowAll().catch {
+            viewModel.bookshelfGateway.observeAllGroups().catch {
                 AppLog.put("书籍分组管理界面获取分组数据失败\n${it.localizedMessage}", it)
             }.flowOn(IO).conflate().collect {
                 adapter.setItems(it)
@@ -109,15 +110,13 @@ class GroupManageDialog : BaseDialogFragment(R.layout.dialog_recycler_view),
 
         private var isMoved = false
 
-        override fun getViewBinding(parent: ViewGroup): ItemBookGroupManageBinding {
-            return ItemBookGroupManageBinding.inflate(inflater, parent, false)
-        }
+        override fun getViewBinding(parent: ViewGroup): ItemBookGroupManageBinding = ItemBookGroupManageBinding.inflate(inflater, parent, false)
 
         override fun convert(
             holder: ItemViewHolder,
             binding: ItemBookGroupManageBinding,
             item: BookGroup,
-            payloads: MutableList<Any>
+            payloads: MutableList<Any>,
         ) {
             binding.run {
                 root.setBackgroundColor(context.backgroundColor)
@@ -131,7 +130,7 @@ class GroupManageDialog : BaseDialogFragment(R.layout.dialog_recycler_view),
                 tvEdit.setOnClickListener {
                     getItem(holder.layoutPosition)?.let { bookGroup ->
                         showDialogFragment(
-                            GroupEditDialog(bookGroup)
+                            GroupEditDialog(bookGroup),
                         )
                     }
                 }
@@ -159,5 +158,4 @@ class GroupManageDialog : BaseDialogFragment(R.layout.dialog_recycler_view),
             isMoved = false
         }
     }
-
 }

@@ -20,8 +20,6 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.data.entities.BookSource
 import io.legado.app.databinding.ActivityArrangeBookBinding
-import io.legado.app.databinding.DialogEditTextBinding
-import io.legado.app.help.DirectLinkUpload
 import io.legado.app.help.book.contains
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.config.AppConfig
@@ -41,7 +39,6 @@ import io.legado.app.ui.widget.recycler.VerticalDivider
 import io.legado.app.utils.applyTint
 import io.legado.app.utils.cnCompare
 import io.legado.app.utils.dpToPx
-import io.legado.app.utils.isAbsUrl
 import io.legado.app.help.ExportResultHandler
 import io.legado.app.utils.sendToClip
 import io.legado.app.utils.setEdgeEffectColor
@@ -156,15 +153,12 @@ class BookshelfManageActivity :
         searchView.applyTint(primaryTextColor)
         searchView.isSubmitButtonEnabled = true
         searchView.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
-            override fun onQueryTextSubmit(query: String?): Boolean {
-                return false
-            }
+            override fun onQueryTextSubmit(query: String?): Boolean = false
 
             override fun onQueryTextChange(newText: String?): Boolean {
                 upBookData()
                 return false
             }
-
         })
     }
 
@@ -197,7 +191,7 @@ class BookshelfManageActivity :
     @SuppressLint("NotifyDataSetChanged")
     private fun initGroupData() {
         lifecycleScope.launch {
-            appDb.bookGroupDao.flowAll().catch {
+            viewModel.bookshelfGateway.observeAllGroups().catch {
                 AppLog.put("书架管理界面获取分组数据失败\n${it.localizedMessage}", it)
             }.flowOn(IO).conflate().collect {
                 groupList.clear()
@@ -212,7 +206,7 @@ class BookshelfManageActivity :
         booksFlowJob?.cancel()
         booksFlowJob = lifecycleScope.launch {
             val bookSort = AppConfig.getBookSortByGroupId(viewModel.groupId)
-            appDb.bookDao.flowByGroup(viewModel.groupId).map { list ->
+            viewModel.bookshelfGateway.observeBooksByGroup(viewModel.groupId).map { list ->
                 when (bookSort) {
                     1 -> list.sortedByDescending {
                         it.latestChapterTime
@@ -274,7 +268,7 @@ class BookshelfManageActivity :
                     fileData = HandleFileContract.FileData(
                         "bookSource.json",
                         file,
-                        "application/json"
+                        "application/json",
                     )
                 }
             }
@@ -338,7 +332,7 @@ class BookshelfManageActivity :
 
     override fun selectGroup(requestCode: Int, groupId: Long) {
         showDialogFragment(
-            GroupSelectDialog(groupId, requestCode)
+            GroupSelectDialog(groupId, requestCode),
         )
     }
 
@@ -422,5 +416,4 @@ class BookshelfManageActivity :
         // 长按时激活拖拽选择模式
         dragSelectTouchHelper.activeDragSelect(position)
     }
-
 }

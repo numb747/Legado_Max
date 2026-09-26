@@ -15,7 +15,6 @@ import io.legado.app.R
 import io.legado.app.base.BaseDialogFragment
 import io.legado.app.base.adapter.ItemViewHolder
 import io.legado.app.base.adapter.RecyclerAdapter
-import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.databinding.DialogBookGroupPickerBinding
 import io.legado.app.databinding.ItemGroupSelectBinding
@@ -31,8 +30,8 @@ import io.legado.app.utils.viewbindingdelegate.viewBinding
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
-
-class GroupSelectDialog() : BaseDialogFragment(R.layout.dialog_book_group_picker),
+class GroupSelectDialog() :
+    BaseDialogFragment(R.layout.dialog_book_group_picker),
     Toolbar.OnMenuItemClickListener {
 
     constructor(groupId: Long, requestCode: Int = -1) : this() {
@@ -87,7 +86,7 @@ class GroupSelectDialog() : BaseDialogFragment(R.layout.dialog_book_group_picker
 
     private fun initData() {
         lifecycleScope.launch {
-            appDb.bookGroupDao.flowSelect().conflate().collect {
+            viewModel.bookshelfGateway.observeSelectableGroups().conflate().collect {
                 adapter.setItems(it)
             }
         }
@@ -96,7 +95,7 @@ class GroupSelectDialog() : BaseDialogFragment(R.layout.dialog_book_group_picker
     override fun onMenuItemClick(item: MenuItem?): Boolean {
         when (item?.itemId) {
             R.id.menu_add -> showDialogFragment(
-                GroupEditDialog()
+                GroupEditDialog(),
             )
         }
         return true
@@ -108,15 +107,13 @@ class GroupSelectDialog() : BaseDialogFragment(R.layout.dialog_book_group_picker
 
         private var isMoved: Boolean = false
 
-        override fun getViewBinding(parent: ViewGroup): ItemGroupSelectBinding {
-            return ItemGroupSelectBinding.inflate(inflater, parent, false)
-        }
+        override fun getViewBinding(parent: ViewGroup): ItemGroupSelectBinding = ItemGroupSelectBinding.inflate(inflater, parent, false)
 
         override fun convert(
             holder: ItemViewHolder,
             binding: ItemGroupSelectBinding,
             item: BookGroup,
-            payloads: MutableList<Any>
+            payloads: MutableList<Any>,
         ) {
             binding.run {
                 root.setBackgroundColor(context.backgroundColor)
@@ -138,7 +135,7 @@ class GroupSelectDialog() : BaseDialogFragment(R.layout.dialog_book_group_picker
                 }
                 tvEdit.setOnClickListener {
                     showDialogFragment(
-                        GroupEditDialog(getItem(holder.layoutPosition))
+                        GroupEditDialog(getItem(holder.layoutPosition)),
                     )
                 }
             }

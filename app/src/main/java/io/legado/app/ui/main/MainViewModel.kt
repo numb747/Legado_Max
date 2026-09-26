@@ -13,6 +13,8 @@ import io.legado.app.constant.EventBus
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
+import io.legado.app.data.repository.BookshelfRepository
+import io.legado.app.domain.gateway.BookshelfGateway
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.DefaultData
 import io.legado.app.help.book.BookHelp
@@ -51,6 +53,14 @@ import io.legado.app.model.RuleUpdate
 import io.legado.app.model.SourceCallBack
 
 class MainViewModel(application: Application) : BaseViewModel(application) {
+    /**
+     * 书架读路径的数据入口（样式 1 的列表页在此取数）。
+     *
+     * 与 HomepageViewModel 的接线方式一致：没有铺 Hilt，所以按需构造并注入 DAO。
+     */
+    val bookshelfGateway: BookshelfGateway =
+        BookshelfRepository(appDb.bookDao, appDb.bookGroupDao)
+
     private var threadCount = AppConfig.threadCount
     private var poolSize = min(threadCount, AppConst.MAX_THREAD)
     private var upTocPool = Executors.newFixedThreadPool(poolSize).asCoroutineDispatcher()
@@ -64,6 +74,7 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
     val booksListRecycledViewPool = RecycledViewPool().apply {
         setMaxRecycledViews(0, 30)
     }
+
     // 紧凑列表布局使用独立的 RecycledViewPool，避免与标准列表布局混淆导致 ClassCastException
     val booksList2RecycledViewPool = RecycledViewPool().apply {
         setMaxRecycledViews(0, 30)
@@ -109,9 +120,7 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
         upTocPool = Executors.newFixedThreadPool(poolSize).asCoroutineDispatcher()
     }
 
-    fun isUpdate(bookUrl: String): Boolean {
-        return onUpTocBooks.contains(bookUrl)
-    }
+    fun isUpdate(bookUrl: String): Boolean = onUpTocBooks.contains(bookUrl)
 
     fun upAllBookToc() {
         execute {
@@ -125,7 +134,7 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
             for (ruleSub in ruleSubs) {
                 if (ruleSub.autoUpdate) {
                     val checkResult = RuleUpdate.cacheSource(ruleSub)
-                    if(checkResult) {
+                    if (checkResult) {
                         callback?.openImportUi(ruleSub.type, ruleSub.url)
                     }
                 }
@@ -207,18 +216,18 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
             logUpdate("⚠️ 书籍《${book.name}》未找到对应书源")
             return
         }
-        
+
         val semaphore = sourceSemaphores.getOrPut(source.bookSourceUrl) { Semaphore(1) }
-        
+
         if (semaphore.availablePermits == 0) {
             logUpdate("⏸️ 任务等待（书源${source.bookSourceName}，书籍《${book.name}》）：等待书源信号量...", verbose = true)
         }
-        
+
         semaphore.acquire()
-        
+
         try {
             logUpdate("✅ 任务开始（书源${source.bookSourceName}，书籍《${book.name}》）：获取信号量成功，开始更新", verbose = true)
-            
+
             if (source.eventListener) {
                 if (eventListenerSource.putIfAbsent(source, true) == null) {
                     SourceCallBack.callBackSource(viewModelScope, SourceCallBack.START_SHELF_REFRESH, source)
@@ -278,7 +287,7 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
         if (AppConfig.preDownloadNum == 0) return
         val endIndex = min(
             book.totalChapterNum - 1,
-            book.durChapterIndex.plus(AppConfig.preDownloadNum)
+            book.durChapterIndex.plus(AppConfig.preDownloadNum),
         )
         val cacheBook = CacheBook.getOrCreate(source, book)
         cacheBook.addDownload(book.durChapterIndex, endIndex)
@@ -288,7 +297,7 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
      * 缓存书籍
      */
     private fun cacheBook() {
-        //开始缓存前，通知监听事件的书源，书架刷新已完成
+        // 开始缓存前，通知监听事件的书源，书架刷新已完成
         eventListenerSource.toList().forEach {
             SourceCallBack.callBackSource(viewModelScope, SourceCallBack.END_SHELF_REFRESH, it.first)
         }
@@ -308,7 +317,7 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
                         }
                         isEmpty
                     }
-                    //有目录更新是不缓存,优先更新目录,现在更多网站限制并发
+                    // 有目录更新是不缓存,优先更新目录,现在更多网站限制并发
                     CacheBook.setWorkingState(waitUpTocBooks.isEmpty() && isOnUpTocBooksEmpty)
                     delay(1000)
                 }
@@ -342,5 +351,4 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
     interface CallBack {
         fun openImportUi(type: Int, source: String)
     }
-
 }

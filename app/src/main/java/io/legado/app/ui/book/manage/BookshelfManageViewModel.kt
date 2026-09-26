@@ -8,6 +8,8 @@ import io.legado.app.constant.AppLog
 import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
 import io.legado.app.data.appDb
+import io.legado.app.data.repository.BookshelfRepository
+import io.legado.app.domain.gateway.BookshelfGateway
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.book.BookHelp
@@ -28,6 +30,13 @@ import kotlinx.coroutines.delay
 import java.io.File
 
 class BookshelfManageViewModel(application: Application) : BaseViewModel(application) {
+    /**
+     * 书架读路径的数据入口。与 HomepageViewModel 的接线方式一致：没有铺 Hilt，
+     * 所以在此按需构造并注入 DAO。
+     */
+    val bookshelfGateway: BookshelfGateway =
+        BookshelfRepository(appDb.bookDao, appDb.bookGroupDao)
+
     var groupId: Long = -1L
     var groupName: String? = null
     val batchChangeSourceState = MutableLiveData<Boolean>()
