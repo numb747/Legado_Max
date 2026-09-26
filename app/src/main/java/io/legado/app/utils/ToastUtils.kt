@@ -19,9 +19,8 @@ import io.legado.app.model.debug.DebugLevel
 import io.legado.app.model.debug.ToastContext
 import io.legado.app.help.LifecycleHelp
 import io.legado.app.utils.runOnUI
-import kotlinx.coroutines.DelicateCoroutinesApi
+import io.legado.app.model.debug.DebugLogScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 import splitties.systemservices.layoutInflater
 
@@ -173,7 +172,6 @@ fun Fragment.longToast(message: CharSequence) = requireContext().longToastOnUi(m
 /**
  * 记录Toast消息到调试日志
  */
-@OptIn(DelicateCoroutinesApi::class)
 private fun recordToast(message: CharSequence?, duration: Int, context: ToastContext = ToastContext()) {
     if (message.isNullOrBlank()) return
     
@@ -188,7 +186,7 @@ private fun recordToast(message: CharSequence?, duration: Int, context: ToastCon
         ruleLine = context.ruleLine
     )
     
-    GlobalScope.launch(Dispatchers.Default) {
+    DebugLogScope.launch(Dispatchers.Default) {
         DebugEventCenter.emit(
             DebugEvent(
                 level = DebugLevel.INFO,

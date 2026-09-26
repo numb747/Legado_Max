@@ -21,9 +21,9 @@ import io.legado.app.utils.HtmlFormatter
 import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.isAbsUrl
 import io.legado.app.utils.stackTraceStr
+import io.legado.app.model.debug.DebugLogScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -105,7 +105,7 @@ object Debug {
             val capturedStartTime = startTime
             val capturedCategory = category
 
-            GlobalScope.launch(Dispatchers.Default) {
+            DebugLogScope.launch(Dispatchers.Default) {
                 var printMsg = capturedMsg
                 if (capturedIsHtml) {
                     printMsg = HtmlFormatter.format(capturedMsg)

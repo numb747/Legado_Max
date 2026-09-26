@@ -123,7 +123,7 @@ class LazyContentManager(
         callback?.onPageLoading(nextIdx)
         
         prefetchJob?.cancel()
-        prefetchJob = kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) {
+        prefetchJob = scope.launch(Dispatchers.IO) {
             try {
                 val currentIdx = nextIdx - 1
                 val currentPage = pages[currentIdx] ?: return@launch
