@@ -121,3 +121,20 @@ data class BookShelfItem(
 
     private fun readSimulating(): Boolean = readConfig?.readSimulating == true
 }
+
+/**
+ * 书架管理页的搜索匹配，字段口径与 `Book.contains` 一致：
+ * 书名、作者、书源名、书源地址、分类、简介。
+ *
+ * 原先管理页用 `Book.contains`；列表改用本模型后无法复用那个扩展（它挂在实体上），
+ * 所以在这里重建同一口径，避免搜索行为随改类型而变化。
+ */
+fun BookShelfItem.matches(word: String?): Boolean {
+    if (word.isNullOrEmpty()) return true
+    return name.contains(word) ||
+        author.contains(word) ||
+        originName.contains(word) ||
+        origin.contains(word) ||
+        kind?.contains(word) == true ||
+        intro?.contains(word) == true
+}

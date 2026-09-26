@@ -15,13 +15,12 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import io.legado.app.R
 import io.legado.app.base.VMBaseActivity
 import io.legado.app.constant.AppLog
-import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.data.entities.BookSource
 import io.legado.app.databinding.ActivityArrangeBookBinding
+import io.legado.app.domain.model.BookShelfItem
 import io.legado.app.domain.model.BookShelfSort
-import io.legado.app.domain.model.BookShelfSorter
-import io.legado.app.help.book.contains
+import io.legado.app.domain.model.matches
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
@@ -78,7 +77,7 @@ class BookshelfManageActivity :
     private val searchView: SearchView by lazy {
         binding.titleBar.findViewById(R.id.search_view)
     }
-    private var books: List<Book>? = null
+    private var books: List<BookShelfItem>? = null
     private val waitDialog by lazy { WaitDialog(this) }
     private val dragSelectTouchHelper: DragSelectTouchHelper by lazy {
         DragSelectTouchHelper(adapter.dragSelectCallback).setSlideArea(16, 50)
@@ -202,12 +201,10 @@ class BookshelfManageActivity :
         booksFlowJob?.cancel()
         booksFlowJob = lifecycleScope.launch {
             val bookSort = AppConfig.getBookSortByGroupId(viewModel.groupId)
-            // flowByGroup 的多个子查询在 SQL 里没有 ORDER BY，所以这里 queryOrdered = false，
-            // 配置为默认档时显式按 durChapterTime 倒序（改造前该分支就是如此）
-            val sort = BookShelfSort.fromGroupSort(bookSort, queryOrdered = false)
-            viewModel.bookshelfGateway.observeBooksByGroup(viewModel.groupId).map { list ->
-                BookShelfSorter.sortBooks(list, sort)
-            }.catch {
+            // flowShelfByGroup 的子查询都在 SQL 里带了 ORDER BY durChapterTime DESC，
+            // 所以默认档沿用查询顺序、不在内存重排
+            val sort = BookShelfSort.fromGroupSort(bookSort)
+            viewModel.bookshelfGateway.observeShelfByGroup(viewModel.groupId, sort).catch {
                 AppLog.put("书架管理界面获取书籍列表失败\n${it.localizedMessage}", it)
             }.flowOn(IO)
                 .conflate().collect {
@@ -224,9 +221,8 @@ class BookshelfManageActivity :
             if (searchKey.isNullOrEmpty()) {
                 adapter.setItems(books)
             } else {
-                books.filter {
-                    it.contains(searchKey.toString())
-                }.let {
+                val key = searchKey.toString()
+                books.filter { it.matches(key) }.let {
                     adapter.setItems(it)
                 }
             }
@@ -268,15 +264,15 @@ class BookshelfManageActivity :
         when (item?.itemId) {
             R.id.menu_del_selection -> alertDelSelection()
             R.id.menu_update_enable ->
-                viewModel.upCanUpdate(adapter.selection, true)
+                viewModel.setCanUpdate(adapter.selection.map { it.bookUrl }, true)
 
             R.id.menu_update_disable ->
-                viewModel.upCanUpdate(adapter.selection, false)
+                viewModel.setCanUpdate(adapter.selection.map { it.bookUrl }, false)
 
             R.id.menu_add_to_group -> selectGroup(addToGroupRequestCode, 0)
             R.id.menu_remove_to_group -> selectGroup(removeToGroupRequestCode, 0)
             R.id.menu_change_source -> showDialogFragment<SourcePickerDialog>()
-            R.id.menu_clear_cache -> viewModel.clearCache(adapter.selection)
+            R.id.menu_clear_cache -> viewModel.clearCache(adapter.selection.map { it.bookUrl })
             R.id.menu_check_selected_interval -> adapter.checkSelectedInterval()
         }
         return false
@@ -304,7 +300,7 @@ class BookshelfManageActivity :
             customView { view }
             okButton {
                 LocalConfig.deleteBookOriginal = checkBox.isChecked
-                viewModel.deleteBook(adapter.selection, checkBox.isChecked)
+                viewModel.deleteBook(adapter.selection.map { it.bookUrl }, checkBox.isChecked)
             }
             noButton()
         }
@@ -317,35 +313,20 @@ class BookshelfManageActivity :
     }
 
     override fun upGroup(requestCode: Int, groupId: Long) {
+        // 四个分支都是位运算，走定向 SQL 而不是「改内存实体再整行回写」——
+        // 后者会把实体里未加载的列一起写回去
         when (requestCode) {
-            groupRequestCode -> adapter.selection.let { books ->
-                val array = Array(books.size) {
-                    books[it].copy(group = groupId)
-                }
-                viewModel.updateBook(*array)
+            groupRequestCode -> viewModel.setGroup(adapter.selection.map { it.bookUrl }, groupId)
+
+            adapter.groupRequestCode -> adapter.actionItem?.let {
+                viewModel.setGroup(listOf(it.bookUrl), groupId)
             }
 
-            adapter.groupRequestCode -> {
-                adapter.actionItem?.let {
-                    viewModel.updateBook(it.copy(group = groupId))
-                }
-            }
+            addToGroupRequestCode ->
+                viewModel.addToGroup(adapter.selection.map { it.bookUrl }, groupId)
 
-            addToGroupRequestCode -> adapter.selection.let { books ->
-                val array = Array(books.size) { index ->
-                    val book = books[index]
-                    book.copy(group = book.group or groupId)
-                }
-                viewModel.updateBook(*array)
-            }
-
-            removeToGroupRequestCode -> adapter.selection.let { books ->
-                val array = Array(books.size) { index ->
-                    val book = books[index]
-                    book.copy(group = book.group and groupId.inv())
-                }
-                viewModel.updateBook(*array)
-            }
+            removeToGroupRequestCode ->
+                viewModel.removeFromGroup(adapter.selection.map { it.bookUrl }, groupId)
         }
     }
 
@@ -353,11 +334,11 @@ class BookshelfManageActivity :
         binding.selectActionBar.upCountView(adapter.selection.size, adapter.getItems().size)
     }
 
-    override fun updateBook(vararg book: Book) {
-        viewModel.updateBook(*book)
+    override fun updateOrders(orders: List<Pair<String, Int>>) {
+        viewModel.updateOrders(orders)
     }
 
-    override fun deleteBook(book: Book) {
+    override fun deleteBook(book: BookShelfItem) {
         alert(titleResource = R.string.draw, messageResource = R.string.sure_del) {
             var checkBox: CheckBox? = null
             if (book.isLocal) {
@@ -375,12 +356,12 @@ class BookshelfManageActivity :
                 if (checkBox != null) {
                     LocalConfig.deleteBookOriginal = checkBox.isChecked
                 }
-                viewModel.deleteBook(listOf(book), LocalConfig.deleteBookOriginal)
+                viewModel.deleteBook(listOf(book.bookUrl), LocalConfig.deleteBookOriginal)
             }
         }
     }
 
-    override fun openBook(book: Book) {
+    override fun openBook(book: BookShelfItem) {
         startActivity<BookInfoActivity> {
             putExtra("name", book.name)
             putExtra("author", book.author)
@@ -388,11 +369,11 @@ class BookshelfManageActivity :
     }
 
     override fun sourceOnClick(source: BookSource) {
-        viewModel.changeSource(adapter.selection, source)
+        viewModel.changeSource(adapter.selection.map { it.bookUrl }, source)
         viewModel.batchChangeSourceState.value = true
     }
 
-    override fun onLongPress(position: Int, book: Book) {
+    override fun onLongPress(position: Int, book: BookShelfItem) {
         // 长按时激活拖拽选择模式
         dragSelectTouchHelper.activeDragSelect(position)
     }

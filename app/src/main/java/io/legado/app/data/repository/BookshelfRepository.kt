@@ -1,10 +1,14 @@
 package io.legado.app.data.repository
 
+import androidx.room.withTransaction
+import io.legado.app.constant.BookType
+import io.legado.app.data.AppDatabase
 import io.legado.app.data.dao.BookDao
 import io.legado.app.data.dao.BookGroupDao
 import io.legado.app.data.dao.BookShelfDisplay
+import io.legado.app.data.dao.BookSourceDao
 import io.legado.app.data.entities.Book
-import io.legado.app.data.entities.BookGroup
+import io.legado.app.data.entities.BookSource
 import io.legado.app.domain.gateway.BookshelfGateway
 import io.legado.app.domain.model.BookShelfItem
 import io.legado.app.domain.model.BookShelfSort
@@ -22,8 +26,10 @@ import kotlinx.coroutines.flow.map
  * 本身是纯函数，同样可测。
  */
 class BookshelfRepository(
+    private val db: AppDatabase,
     private val bookDao: BookDao,
     private val bookGroupDao: BookGroupDao,
+    private val bookSourceDao: BookSourceDao,
 ) : BookshelfGateway {
 
     override fun observeShelfByGroup(
@@ -34,7 +40,44 @@ class BookshelfRepository(
         BookShelfSorter.sort(displays.map { it.toBookShelfItem() }, sort)
     }
 
-    override fun observeBooksByGroup(groupId: Long): Flow<List<Book>> = bookDao.flowByGroup(groupId)
+    override suspend fun loadBooks(bookUrls: List<String>): List<Book> =
+        if (bookUrls.isEmpty()) emptyList() else bookDao.getByUrls(bookUrls)
+
+    override suspend fun setGroup(bookUrls: List<String>, groupId: Long) {
+        if (bookUrls.isNotEmpty()) bookDao.setGroupByUrls(bookUrls, groupId)
+    }
+
+    override suspend fun addToGroup(bookUrls: List<String>, groupId: Long) {
+        if (bookUrls.isNotEmpty()) bookDao.addGroupByUrls(bookUrls, groupId)
+    }
+
+    override suspend fun removeFromGroup(bookUrls: List<String>, groupId: Long) {
+        if (bookUrls.isNotEmpty()) bookDao.removeGroupByUrls(bookUrls, groupId)
+    }
+
+    override suspend fun updateOrders(orders: List<Pair<String, Int>>) {
+        if (orders.isEmpty()) return
+        db.withTransaction {
+            orders.forEach { (bookUrl, order) -> bookDao.updateOrder(bookUrl, order) }
+        }
+    }
+
+    override suspend fun setCanUpdate(bookUrls: List<String>, canUpdate: Boolean) {
+        if (bookUrls.isEmpty()) return
+        db.withTransaction {
+            bookDao.setCanUpdateByUrls(bookUrls, canUpdate)
+            if (!canUpdate) {
+                // 标记为不可更新的书不再算「更新失败」，清掉该类型位
+                bookDao.removeTypeByUrls(bookUrls, BookType.updateError)
+            }
+        }
+    }
+
+    override suspend fun deleteBooks(bookUrls: List<String>) {
+        if (bookUrls.isNotEmpty()) bookDao.deleteByUrls(bookUrls)
+    }
+
+    override suspend fun bookSourceOf(origin: String): BookSource? = bookSourceDao.getBookSource(origin)
 
 }
 

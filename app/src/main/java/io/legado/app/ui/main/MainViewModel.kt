@@ -59,7 +59,7 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
      * 与 HomepageViewModel 的接线方式一致：没有铺 Hilt，所以按需构造并注入 DAO。
      */
     val bookshelfGateway: BookshelfGateway =
-        BookshelfRepository(appDb.bookDao, appDb.bookGroupDao)
+        BookshelfRepository(appDb, appDb.bookDao, appDb.bookGroupDao, appDb.bookSourceDao)
 
     private var threadCount = AppConfig.threadCount
     private var poolSize = min(threadCount, AppConst.MAX_THREAD)

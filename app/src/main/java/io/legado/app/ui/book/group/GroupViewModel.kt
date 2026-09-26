@@ -19,7 +19,7 @@ class GroupViewModel(application: Application) : BaseViewModel(application) {
      * 所以在此按需构造并注入 DAO。
      */
     val bookshelfGateway: BookshelfGateway =
-        BookshelfRepository(appDb.bookDao, appDb.bookGroupDao)
+        BookshelfRepository(appDb, appDb.bookDao, appDb.bookGroupDao, appDb.bookSourceDao)
 
     /** 分组读写路径的数据入口 */
     val groupGateway: BookGroupGateway =

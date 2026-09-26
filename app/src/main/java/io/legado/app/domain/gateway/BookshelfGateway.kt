@@ -1,6 +1,7 @@
 package io.legado.app.domain.gateway
 
 import io.legado.app.data.entities.Book
+import io.legado.app.data.entities.BookSource
 import io.legado.app.domain.model.BookShelfItem
 import io.legado.app.domain.model.BookShelfSort
 import kotlinx.coroutines.flow.Flow
@@ -8,22 +9,32 @@ import kotlinx.coroutines.flow.Flow
 /**
  * 书架的数据契约。
  *
- * 本接口目前只覆盖**读**路径（列表与分组观察）。写路径（添加/删除书籍、分组增删改、
- * 标签写入）尚未收敛，仍由各 ViewModel 直连 DAO；按 `repository-rules.md` 的
- * 「谁动谁改」，等对应功能被改动时再逐个迁进来，不做大爆炸重构。
+ * ## 读路径
  *
- * 分组本身的观察与增删改不在本接口，见 [BookGroupGateway]。原先
- * `observeAllGroups` / `observeSelectableGroups` 在两个 gateway 上各有一份逐字
- * 相同的委托实现，那属于「一个数据源、两个出口」，已合并到 [BookGroupGateway]：
- * 分组读写的变更理由与「书架里的书」不同，不该因为调用方懒得分一个 gateway 就重复。
+ * 列表一律以领域模型 [BookShelfItem] 表达。分组本身的观察与增删改见
+ * [BookGroupGateway]：两者共用数据源，但变更理由不同（书籍列表变化 vs 分组增删改）。
  *
- * ## 关于 [observeBooksByGroup] 返回 `Book`
+ * ## 写路径
  *
- * 这是本接口唯一引出实体（`data.entities.Book`）的方法，与 `repository-rules.md`
- * §3.1「Entity 不能出 `data/`」冲突，属于**已知待办**：书架管理页需要可编辑的完整
- * 实体来做多选改分组/换源，收敛它要连带把写路径（`appDb.bookDao.update` 等）一起
- * 迁进 gateway，是独立一批的工作量。在写路径收敛前，这里保持实体返回是刻意选择——
- * 现在补一个领域模型只会让「读出来的模型」和「写回去的实体」并行两套。
+ * 分组改动走 [setGroup] / [addToGroup] / [removeFromGroup] 这组**定向写**，不再
+ * 「改内存实体 → 整行 `update`」。后者有两个问题：一是会把实体里未加载的列一起覆盖
+ * 回去，而管理页的列表来自 SQL 投影、本就不是完整实体；二是拖拽排序要为每本书回写
+ * 全部 25 个字段，只为改一个 `order`。
+ *
+ * ## 仍引出实体的三个方法
+ *
+ * [loadBooks]、[deleteBooks]、[changeSourceBooks] 带着实体
+ * （`data.entities.Book`），是对 `repository-rules.md` §3.1「Entity 不能出 `data/`」
+ * 的**已知例外**，登记在此：
+ *
+ * - **换源**依赖 `WebBook` 的搜索/取目录与 `Book.migrateTo`——后者是实体上的
+ *   Active Record 方法，要迁移得先把它从 Entity 剥下来，属独立工作。
+ * - **删除**要按书是否本地分别回调 `LocalBook.deleteBook` / `SourceCallBack`，
+ *   两者都吃完整实体（用到 `coverUrl`、`bookUrl` 等若干非展示字段）。
+ * - **清缓存**走 `BookHelp.clearCache(book)`，同样基于实体。
+ *
+ * 这三个方法的实体**只允许在这三条链路上传递**，不得用于列表展示。等 `migrateTo`
+ * 被淘汰、删除与清缓存改为只传 id 之后，它们应当一并去掉。
  */
 interface BookshelfGateway {
 
@@ -36,11 +47,40 @@ interface BookshelfGateway {
     fun observeShelfByGroup(groupId: Long, sort: BookShelfSort): Flow<List<BookShelfItem>>
 
     /**
-     * 观察某个分组下的书籍，不过滤「不在书架」的书籍。
+     * 按 bookUrl 集合取完整实体。
      *
-     * 书架管理页（多选删除、改分组、换源）需要包含 notShelf 的完整列表，
-     * 与只读书架列表的 [observeShelfByGroup] 用途不同，所以是两个方法。
+     * **仅供换源、删除、清缓存三条链路使用**（见接口 KDoc 的例外说明），
+     * 不要用于列表展示——展示一律走 [BookShelfItem]。
      */
-    fun observeBooksByGroup(groupId: Long): Flow<List<Book>>
+    suspend fun loadBooks(bookUrls: List<String>): List<Book>
 
+    /** 把一组书的分组位**替换**为 [groupId]（原有分组归属全部丢弃） */
+    suspend fun setGroup(bookUrls: List<String>, groupId: Long)
+
+    /** 把一组书**加入** [groupId]，保留原有分组归属（位或） */
+    suspend fun addToGroup(bookUrls: List<String>, groupId: Long)
+
+    /** 把一组书从 [groupId] **移出**，保留其他分组归属（位与反码） */
+    suspend fun removeFromGroup(bookUrls: List<String>, groupId: Long)
+
+    /**
+     * 按顺序号落库（拖拽排序的收尾）。
+     *
+     * 入参是「bookUrl → order」的有序对，只写 `order` 一列。
+     */
+    suspend fun updateOrders(orders: List<Pair<String, Int>>)
+
+    /**
+     * 批量设置「可更新」状态。
+     *
+     * [canUpdate] 为 false 时同时清掉「更新失败」类型位——沿用既有语义：
+     * 标记为不可更新的书不再算更新失败。
+     */
+    suspend fun setCanUpdate(bookUrls: List<String>, canUpdate: Boolean)
+
+    /** 删除书籍行。本地文件与书源回调由调用方用 [loadBooks] 的实体另行处理 */
+    suspend fun deleteBooks(bookUrls: List<String>)
+
+    /** 取某个书源的实体，供删除链路回调书源事件使用 */
+    suspend fun bookSourceOf(origin: String): BookSource?
 }

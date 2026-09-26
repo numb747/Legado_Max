@@ -420,6 +420,33 @@ interface BookDao {
 
     @Query("delete from books where type & ${BookType.notShelf} > 0")
     fun deleteNotShelfBook()
+
+    // ---- 按 bookUrl 集合的定向写。书架管理页的分组/顺序操作原先靠「改内存实体
+    // ---- 再整行 update」，会覆盖实体里未加载的列；这些定向语句只碰目标列。
+
+    @Query("update books set `group` = :groupId where bookUrl in (:bookUrls)")
+    fun setGroupByUrls(bookUrls: List<String>, groupId: Long)
+
+    @Query("update books set `group` = `group` | :groupId where bookUrl in (:bookUrls)")
+    fun addGroupByUrls(bookUrls: List<String>, groupId: Long)
+
+    @Query("update books set `group` = `group` - :groupId where bookUrl in (:bookUrls) and `group` & :groupId > 0")
+    fun removeGroupByUrls(bookUrls: List<String>, groupId: Long)
+
+    @Query("update books set `order` = :order where bookUrl = :bookUrl")
+    fun updateOrder(bookUrl: String, order: Int)
+
+    @Query("update books set canUpdate = :canUpdate where bookUrl in (:bookUrls)")
+    fun setCanUpdateByUrls(bookUrls: List<String>, canUpdate: Boolean)
+
+    @Query("update books set type = type - :type where bookUrl in (:bookUrls) and type & :type > 0")
+    fun removeTypeByUrls(bookUrls: List<String>, type: Int)
+
+    @Query("select * from books where bookUrl in (:bookUrls)")
+    fun getByUrls(bookUrls: List<String>): List<Book>
+
+    @Query("delete from books where bookUrl in (:bookUrls)")
+    fun deleteByUrls(bookUrls: List<String>)
 }
 
 /**

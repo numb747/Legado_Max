@@ -313,7 +313,7 @@ class BookshelfFragment2() :
             // 排序口径与转换统一由 BookshelfGateway 提供（原先是三处各写一遍）
             viewModel.bookshelfGateway.observeShelfByGroup(
                 groupId,
-                BookShelfSort.fromGroupSort(AppConfig.getBookSortByGroupId(groupId), queryOrdered = true),
+                BookShelfSort.fromGroupSort(AppConfig.getBookSortByGroupId(groupId)),
             ).flowWithLifecycleAndDatabaseChangeFirst(
                 viewLifecycleOwner.lifecycle,
                 Lifecycle.State.STARTED,

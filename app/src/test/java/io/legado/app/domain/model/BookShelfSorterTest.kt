@@ -1,6 +1,5 @@
 package io.legado.app.domain.model
 
-import io.legado.app.domain.model.BookShelfItem
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -9,6 +8,10 @@ import org.junit.Test
  *
  * 这段逻辑原先在三个 UI 类里各写一遍，三份的分支数还不一致（只有样式 1 的
  * `BooksFragment` 有「按作者」档）。收敛成纯函数后可以逐档断言。
+ *
+ * 三条取数路径（两个书架列表页、书架管理页）现在都走 `flowShelfByGroup` 系列，
+ * 其子查询**全部**带 `ORDER BY durChapterTime DESC`，所以默认档一律是
+ * [BookShelfSort.NONE]（沿用查询顺序）。
  */
 class BookShelfSorterTest {
 
@@ -46,27 +49,10 @@ class BookShelfSorterTest {
         readConfig = null,
     )
 
-    private fun book(
-        name: String,
-        author: String = "作者",
-        latestChapterTime: Long = 0L,
-        durChapterTime: Long = 0L,
-        order: Int = 0,
-    ) = io.legado.app.data.entities.Book(
-        bookUrl = "url://$name",
-        origin = "origin",
-        originName = "书源",
-        name = name,
-        author = author,
-        latestChapterTime = latestChapterTime,
-        durChapterTime = durChapterTime,
-        order = order,
-    )
-
     private fun names(items: List<BookShelfItem>) = items.map { it.name }
 
     @Test
-    fun `NONE 档保持原序不动`() {
+    fun `默认档保持原序不动`() {
         // SQL 已按 durChapterTime DESC 排好，内存再排不但是浪费，还会让同毫秒的书顺序抖动
         val items = listOf(
             display("甲", durChapterTime = 100L),
@@ -74,20 +60,6 @@ class BookShelfSorterTest {
             display("丙", durChapterTime = 200L),
         )
         assertEquals(listOf("甲", "乙", "丙"), names(BookShelfSorter.sort(items, BookShelfSort.NONE)))
-    }
-
-    @Test
-    fun `按最近阅读时间档显式倒序`() {
-        // 供 flowByGroup 这类 SQL 未排序的查询使用：与 NONE 的差别就在于会不会真的排
-        val items = listOf(
-            display("甲", durChapterTime = 100L),
-            display("乙", durChapterTime = 300L),
-            display("丙", durChapterTime = 200L),
-        )
-        assertEquals(
-            listOf("乙", "丙", "甲"),
-            names(BookShelfSorter.sort(items, BookShelfSort.DURATION_TIME)),
-        )
     }
 
     @Test
@@ -156,88 +128,31 @@ class BookShelfSorterTest {
 
     @Test
     fun `排序配置换算覆盖全部档位`() {
-        listOf(true, false).forEach { ordered ->
-            assertEquals(BookShelfSort.LATEST_CHAPTER_TIME, BookShelfSort.fromGroupSort(1, ordered))
-            assertEquals(BookShelfSort.NAME, BookShelfSort.fromGroupSort(2, ordered))
-            assertEquals(BookShelfSort.ORDER, BookShelfSort.fromGroupSort(3, ordered))
-            assertEquals(BookShelfSort.COMPREHENSIVE, BookShelfSort.fromGroupSort(4, ordered))
-            assertEquals(BookShelfSort.AUTHOR, BookShelfSort.fromGroupSort(5, ordered))
-        }
+        assertEquals(BookShelfSort.LATEST_CHAPTER_TIME, BookShelfSort.fromGroupSort(1))
+        assertEquals(BookShelfSort.NAME, BookShelfSort.fromGroupSort(2))
+        assertEquals(BookShelfSort.ORDER, BookShelfSort.fromGroupSort(3))
+        assertEquals(BookShelfSort.COMPREHENSIVE, BookShelfSort.fromGroupSort(4))
+        assertEquals(BookShelfSort.AUTHOR, BookShelfSort.fromGroupSort(5))
     }
 
     @Test
-    fun `未知排序配置按查询是否已排序落到不同档位`() {
-        // 这是改造前两个书架列表页与书架管理页的既有差异，合并成单一实现时不能抹平：
-        // flowShelfByGroup 在 SQL 里已按 durChapterTime DESC 排序 → 沿用原序；
-        // flowByGroup 的多个子查询没有排序 → 必须显式按 durChapterTime 倒序
+    fun `未知排序配置一律落到默认档`() {
+        // 三条取数路径的查询都在 SQL 里排好序，所以 0 / 负数 / 越界值都沿用查询顺序。
+        // 历史上管理页走 flowByGroup（SQL 未排序）时需要显式倒序，该路径已随
+        // 管理页改用 flowShelfByGroup 而消失。
         listOf(0, -1, 99).forEach { unknown ->
-            assertEquals(BookShelfSort.NONE, BookShelfSort.fromGroupSort(unknown, queryOrdered = true))
-            assertEquals(BookShelfSort.DURATION_TIME, BookShelfSort.fromGroupSort(unknown, queryOrdered = false))
+            assertEquals(BookShelfSort.NONE, BookShelfSort.fromGroupSort(unknown))
         }
     }
 
     @Test
-    fun `管理页默认档按最近阅读时间倒序`() {
-        // 这是改造中一度丢失的行为：flowByGroup 委托的子查询里 flowAudio / flowLocal /
-        // flowVideo 没有 ORDER BY，所以管理页的默认档必须显式按 durChapterTime 倒序，
-        // 不能像列表页那样「沿用原序」。此用例专门锁住这条路径。
-        val books = listOf(
-            book("甲", durChapterTime = 100L),
-            book("乙", durChapterTime = 300L),
-            book("丙", durChapterTime = 200L),
-        )
-        val sort = BookShelfSort.fromGroupSort(configuredSort = 0, queryOrdered = false)
-        assertEquals(BookShelfSort.DURATION_TIME, sort)
-        assertEquals(
-            listOf("乙", "丙", "甲"),
-            BookShelfSorter.sortBooks(books, sort).map { it.name },
-        )
-    }
-
-    @Test
-    fun `列表页默认档沿用查询顺序`() {
-        // flowShelfByGroup 在 SQL 里已按 durChapterTime DESC 排序，所以默认档不重排
+    fun `全局配置为默认档时沿用查询顺序`() {
         val items = listOf(
             display("甲", durChapterTime = 100L),
             display("乙", durChapterTime = 300L),
         )
-        val sort = BookShelfSort.fromGroupSort(configuredSort = 0, queryOrdered = true)
+        val sort = BookShelfSort.fromGroupSort(configuredSort = 0)
         assertEquals(BookShelfSort.NONE, sort)
         assertEquals(listOf("甲", "乙"), names(BookShelfSorter.sort(items, sort)))
     }
-
-    @Test
-    fun `Book 重载与投影版本排序结果一致`() {
-        // 管理页用 Book、列表页用 BookShelfDisplay，两条路径的排序口径必须相同
-        val books = listOf(
-            book("甲", durChapterTime = 100L),
-            book("乙", durChapterTime = 300L),
-            book("丙", durChapterTime = 200L),
-        )
-        listOf(
-            BookShelfSort.NONE,
-            BookShelfSort.DURATION_TIME,
-            BookShelfSort.LATEST_CHAPTER_TIME,
-            BookShelfSort.ORDER,
-            BookShelfSort.COMPREHENSIVE,
-            BookShelfSort.NAME,
-            BookShelfSort.AUTHOR,
-        ).forEach { sort ->
-            val displays = books.map { it.toDisplay() }
-            assertEquals(
-                "档位 $sort 下 Book 与 BookShelfItem 的排序结果不一致",
-                names(BookShelfSorter.sort(displays, sort)),
-                BookShelfSorter.sortBooks(books, sort).map { it.name },
-            )
-        }
-    }
-
-    /** 从 Book 构造领域模型，只用于「两个重载口径一致」这一条断言 */
-    private fun io.legado.app.data.entities.Book.toDisplay() = display(
-        name = name,
-        author = author,
-        latestChapterTime = latestChapterTime,
-        durChapterTime = durChapterTime,
-        order = order,
-    )
 }

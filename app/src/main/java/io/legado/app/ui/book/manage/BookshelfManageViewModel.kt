@@ -12,7 +12,6 @@ import io.legado.app.data.repository.BookGroupRepository
 import io.legado.app.data.repository.BookshelfRepository
 import io.legado.app.domain.gateway.BookGroupGateway
 import io.legado.app.domain.gateway.BookshelfGateway
-import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.isLocal
@@ -37,7 +36,7 @@ class BookshelfManageViewModel(application: Application) : BaseViewModel(applica
      * 所以在此按需构造并注入 DAO。
      */
     val bookshelfGateway: BookshelfGateway =
-        BookshelfRepository(appDb.bookDao, appDb.bookGroupDao)
+        BookshelfRepository(appDb, appDb.bookDao, appDb.bookGroupDao, appDb.bookSourceDao)
 
     /** 分组子域的数据入口 */
     val groupGateway: BookGroupGateway =
@@ -67,40 +66,70 @@ class BookshelfManageViewModel(application: Application) : BaseViewModel(applica
     val batchChangeSourceProcessLiveData = MutableLiveData<String>()
     var batchChangeSourceCoroutine: Coroutine<Unit>? = null
 
-    fun upCanUpdate(books: List<Book>, canUpdate: Boolean) {
+    /** 批量设置「可更新」状态 */
+    fun setCanUpdate(bookUrls: List<String>, canUpdate: Boolean) {
         execute {
-            val array = Array(books.size) {
-                books[it].copy(canUpdate = canUpdate).apply {
-                    if (!canUpdate) {
-                        removeType(BookType.updateError)
-                    }
-                }
-            }
-            appDb.bookDao.update(*array)
+            bookshelfGateway.setCanUpdate(bookUrls, canUpdate)
         }.onFinally {
             // 更新状态影响"不可更新"等智能标签的命中，写库完成后刷新书架标签栏
             postEvent(EventBus.BOOKSHELF_REFRESH, "")
         }
     }
 
-    fun updateBook(vararg book: Book) {
+    /** 拖拽排序结果落库 */
+    fun updateOrders(orders: List<Pair<String, Int>>) {
         execute {
-            appDb.bookDao.update(*book)
+            bookshelfGateway.updateOrders(orders)
+        }
+    }
+
+    // ---- 分组位运算走定向写，不再整行回写实体 ----
+
+    fun setGroup(bookUrls: List<String>, groupId: Long) {
+        execute {
+            bookshelfGateway.setGroup(bookUrls, groupId)
         }.onFinally {
             // 改分组会同时改变原分组与新分组的标签命中数量，必须通知书架重算标签栏
             postEvent(EventBus.BOOKSHELF_REFRESH, "")
         }
     }
 
-    fun deleteBook(books: List<Book>, deleteOriginal: Boolean = false) {
+    fun addToGroup(bookUrls: List<String>, groupId: Long) {
         execute {
-            appDb.bookDao.delete(*books.toTypedArray())
+            bookshelfGateway.addToGroup(bookUrls, groupId)
+        }.onFinally {
+            postEvent(EventBus.BOOKSHELF_REFRESH, "")
+        }
+    }
+
+    fun removeFromGroup(bookUrls: List<String>, groupId: Long) {
+        execute {
+            bookshelfGateway.removeFromGroup(bookUrls, groupId)
+        }.onFinally {
+            postEvent(EventBus.BOOKSHELF_REFRESH, "")
+        }
+    }
+
+    /**
+     * 删除书籍。
+     *
+     * 入参是 bookUrl 列表，实体由 gateway 在数据层取出后回传到本方法——
+     * 这是 [BookshelfGateway] KDoc 里登记的例外：删除要按书是否本地分别回调
+     * [LocalBook.deleteBook] / [SourceCallBack]，两者都吃完整实体。
+     */
+    fun deleteBook(bookUrls: List<String>, deleteOriginal: Boolean = false) {
+        execute {
+            val books = bookshelfGateway.loadBooks(bookUrls)
+            bookshelfGateway.deleteBooks(bookUrls)
             books.forEach {
                 if (it.isLocal) {
                     LocalBook.deleteBook(it, deleteOriginal)
                 } else {
-                    val source = appDb.bookSourceDao.getBookSource(it.origin)
-                    SourceCallBack.callBackBook(SourceCallBack.DEL_BOOK_SHELF, source, it)
+                    SourceCallBack.callBackBook(
+                        SourceCallBack.DEL_BOOK_SHELF,
+                        bookshelfGateway.bookSourceOf(it.origin),
+                        it,
+                    )
                 }
             }
         }.onFinally {
@@ -125,9 +154,16 @@ class BookshelfManageViewModel(application: Application) : BaseViewModel(applica
         }
     }
 
-    fun changeSource(books: List<Book>, source: BookSource) {
+    /**
+     * 批量换源。
+     *
+     * 入参是 bookUrl 列表；实体在数据层取出——`WebBook.preciseSearchAwait` 与
+     * `Book.migrateTo` 都需要完整实体，属 [BookshelfGateway] KDoc 登记的例外。
+     */
+    fun changeSource(bookUrls: List<String>, source: BookSource) {
         batchChangeSourceCoroutine?.cancel()
         batchChangeSourceCoroutine = execute {
+            val books = bookshelfGateway.loadBooks(bookUrls)
             val changeSourceDelay = AppConfig.batchChangeSourceDelay * 1000L
             books.forEachIndexed { index, book ->
                 batchChangeSourceProcessLiveData.postValue("${index + 1} / ${books.size}")
@@ -163,9 +199,10 @@ class BookshelfManageViewModel(application: Application) : BaseViewModel(applica
         }
     }
 
-    fun clearCache(books: List<Book>) {
+    /** 清缓存。实体在数据层取出——[BookHelp.clearCache] 需要完整实体 */
+    fun clearCache(bookUrls: List<String>) {
         execute {
-            books.forEach {
+            bookshelfGateway.loadBooks(bookUrls).forEach {
                 BookHelp.clearCache(it)
             }
         }.onSuccess {

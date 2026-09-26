@@ -1,6 +1,5 @@
 package io.legado.app.domain.model
 
-import io.legado.app.data.entities.Book
 import io.legado.app.utils.cnCompare
 
 /**
@@ -10,16 +9,14 @@ enum class BookShelfSort {
     /**
      * 不做内存排序，沿用查询返回的顺序。
      *
-     * **只对 SQL 里已带 `ORDER BY durChapterTime DESC` 的查询成立**。
-     * `flowByGroup` 委托的 9 个子查询里只有 `flowAll` 与 `flowUpdateError` 带
-     * `ORDER BY`，其余 7 个（`flowRoot` / `flowAudio` / `flowVideo` / `flowLocal` /
-     * `flowNetNoGroup` / `flowLocalNoGroup` / `flowByUserGroup`）都没有排序，
-     * 那条路径必须用 [DURATION_TIME]。
+     * 现在三条取数路径（两个书架列表页、书架管理页）都走 `flowShelfByGroup` 系列，
+     * 其子查询**全部**带 `ORDER BY durChapterTime DESC`，所以这是「默认档」的正解。
+     *
+     * 历史说明：管理页原先走 `flowByGroup`（完整实体），其 9 个子查询里只有 2 个带
+     * `ORDER BY`，所以那条路径的默认档必须显式按 `durChapterTime` 倒序。管理页改用
+     * 轻量查询后该分支不再存在，相应的 `DURATION_TIME` 档已删除。
      */
     NONE,
-
-    /** 显式按最近阅读时间倒序，供查询本身未排序的路径使用 */
-    DURATION_TIME,
 
     LATEST_CHAPTER_TIME,
     NAME,
@@ -30,24 +27,21 @@ enum class BookShelfSort {
 
     companion object {
         /**
-         * 由分组配置换算。[queryOrdered] 说明该查询在 SQL 里是否已按
-         * `durChapterTime DESC` 排序——`flowShelfByGroup` 委托的子查询**全部**带
-         * `ORDER BY`，而 `flowByGroup` 的 9 个子查询里只有 2 个带。
+         * 由分组配置换算。[configuredSort] 是 `BookGroup.getRealBookSort` 解析后的值
+         * （-1「跟随全局」已被解析）。
          *
-         * [configuredSort] 是 `BookGroup.getRealBookSort` 解析后的值（-1「跟随全局」
-         * 已被解析）。0/负数/越界值落到「沿用查询顺序」还是「显式按阅读时间倒序」，
-         * 取决于查询本身排没排——这正是改造前两个书架列表页与书架管理页的既有差异，
-         * 不能抹平。
+         * 0 / 负数 / 越界值一律落到 [NONE]（沿用 SQL 的 `durChapterTime DESC` 顺序）——
+         * 三条取数路径的查询都已在 SQL 里排好序。
          *
          * 5（按作者）只在样式 1 的历史口径里存在。
          */
-        fun fromGroupSort(configuredSort: Int, queryOrdered: Boolean): BookShelfSort = when (configuredSort) {
+        fun fromGroupSort(configuredSort: Int): BookShelfSort = when (configuredSort) {
             1 -> LATEST_CHAPTER_TIME
             2 -> NAME
             3 -> ORDER
             4 -> COMPREHENSIVE
             5 -> AUTHOR
-            else -> if (queryOrdered) NONE else DURATION_TIME
+            else -> NONE
         }
     }
 }
@@ -55,16 +49,12 @@ enum class BookShelfSort {
 /**
  * 书架列表的排序口径。
  *
- * 这段逻辑原先在三个地方各写一遍（样式 1 的 `BooksFragment`、样式 2 的
+ * 这段逻辑原先在三个 UI 类里各写一遍（样式 1 的 `BooksFragment`、样式 2 的
  * `BookshelfFragment2`、书架管理页的 `BookshelfManageActivity`），三份的分支数
- * 还不一致（只有 `BooksFragment` 有「按作者」档）。
+ * 还不一致（只有 `BooksFragment` 有「按作者」档）。收敛成单一实现后由
+ * [BookshelfRepository][io.legado.app.data.repository.BookshelfRepository] 调用。
  *
  * ## 实现要点
- *
- * 书架有两条取数路径且返回类型不同：列表页走 `flowShelfByGroup`（SQL 投影
- * [BookShelfItem]），书架管理页走 `flowByGroup`（完整 [Book] 实体，需要可编辑）。
- * 两个类型上都要取同样的 5 个排序字段，所以先把它们收敛成 [SortKeys]，再对
- * [SortKeys] 定义**一次**比较器——避免「七个档位的 `when` 在文件里写两遍」。
  *
  * 比较器用 [Comparator] 而不是让键实现 `Comparable`：后者需要在键类型里协变
  * （`Comparable<*>` 转 `Comparable<Any>`）并加 `@Suppress("UNCHECKED_CAST")`，
@@ -74,20 +64,13 @@ enum class BookShelfSort {
 object BookShelfSorter {
 
     /**
-     * 按 [sort] 排序投影类型（书架列表页）。
+     * 按 [sort] 排序。
      *
      * [BookShelfSort.NONE] 返回原序：SQL 已排好，内存再排一次既浪费又会让同毫秒的
      * 书顺序抖动。
      */
-    fun sort(books: List<BookShelfItem>, sort: BookShelfSort): List<BookShelfItem> = sortBy(books, sort) { it.sortKeys() }
-
-    /**
-     * 按 [sort] 排序完整实体（书架管理页）。
-     *
-     * 与 [sort] 共用同一份比较器；「默认档该不该显式排」这层差异由
-     * [BookShelfSort.fromGroupSort] 的 `queryOrdered` 参数承担，不在这里分叉。
-     */
-    fun sortBooks(books: List<Book>, sort: BookShelfSort): List<Book> = sortBy(books, sort) { it.sortKeys() }
+    fun sort(books: List<BookShelfItem>, sort: BookShelfSort): List<BookShelfItem> =
+        sortBy(books, sort) { it.sortKeys() }
 
     private fun <T> sortBy(
         items: List<T>,
@@ -97,12 +80,10 @@ object BookShelfSorter {
         // SQL 已排好序：内存再排一遍既浪费，又会让同毫秒的书顺序抖动
         BookShelfSort.NONE -> items
 
-        BookShelfSort.DURATION_TIME -> items.sortedByDescending { keysOf(it).durChapterTime }
-
         else -> items.sortedWith(comparatorOf(sort, keysOf))
     }
 
-    /** 除 [BookShelfSort.NONE] / [BookShelfSort.DURATION_TIME] 外的档位比较器 */
+    /** 除 [BookShelfSort.NONE] 外的档位比较器 */
     private fun <T> comparatorOf(
         sort: BookShelfSort,
         keysOf: (T) -> SortKeys,
@@ -123,18 +104,12 @@ object BookShelfSorter {
         BookShelfSort.AUTHOR ->
             Comparator { a, b -> keysOf(a).author.cnCompare(keysOf(b).author) }
 
-        // 上面两个档在 sortBy 里已提前返回，这里仅为穷尽 when
-        BookShelfSort.NONE, BookShelfSort.DURATION_TIME ->
-            throw IllegalArgumentException("$sort 不走比较器排序")
+        // NONE 在 sortBy 里已提前返回，这里仅为穷尽 when
+        BookShelfSort.NONE -> throw IllegalArgumentException("$sort 不走比较器排序")
     }
 }
 
-/**
- * 两个数据类型的排序字段集合。
- *
- * 存在的唯一目的是让比较器只写一次：`BookShelfItem` 与 `Book` 都取这 5 个字段，
- * 收敛到这里之后就不需要为两个类型各写一份逐档 `when`。
- */
+/** 排序字段集合 */
 private data class SortKeys(
     val latestChapterTime: Long,
     val durChapterTime: Long,
@@ -144,14 +119,6 @@ private data class SortKeys(
 )
 
 private fun BookShelfItem.sortKeys() = SortKeys(
-    latestChapterTime = latestChapterTime,
-    durChapterTime = durChapterTime,
-    name = name,
-    author = author,
-    order = order,
-)
-
-private fun Book.sortKeys() = SortKeys(
     latestChapterTime = latestChapterTime,
     durChapterTime = durChapterTime,
     name = name,
