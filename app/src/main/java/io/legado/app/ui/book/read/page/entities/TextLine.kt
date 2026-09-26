@@ -1,5 +1,7 @@
 package io.legado.app.ui.book.read.page.entities
 
+import io.legado.app.ui.book.read.page.provider.nineSliceSideWidth
+
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -458,12 +460,19 @@ data class TextLine(
             spacingRight: Float,
             spacingTop: Float,
             spacingBottom: Float,
-        ) = bgImage == currentBgImage && bgImageFit == currentBgImageFit &&
-            bgImageScale == currentBgImageScale && npLeft == currentNpLeft &&
-            npTop == currentNpTop && npRight == currentNpRight && npBottom == currentNpBottom &&
-            bleedMode == currentBleedMode && spacingLeft == currentSpacingLeft &&
-            spacingRight == currentSpacingRight && spacingTop == currentSpacingTop &&
+        ) = bgImage == currentBgImage &&
+            bgImageFit == currentBgImageFit &&
+            bgImageScale == currentBgImageScale &&
+            npLeft == currentNpLeft &&
+            npTop == currentNpTop &&
+            npRight == currentNpRight &&
+            npBottom == currentNpBottom &&
+            bleedMode == currentBleedMode &&
+            spacingLeft == currentSpacingLeft &&
+            spacingRight == currentSpacingRight &&
+            spacingTop == currentSpacingTop &&
             spacingBottom == currentSpacingBottom
+
         // 段的首尾列下标决定"邻字是谁"，智能策略要靠它判断能否借用邻接空白
         fun flush() = drawBgImageSegment(canvas, rangeStartIndex, rangeEndIndex)
         columns.forEachIndexed { index, column ->
@@ -502,10 +511,11 @@ data class TextLine(
                     currentSpacingBottom = spacingBottom
                     active = true
                 }
-                bgImage.isNotEmpty() && sameStyle(
-                    bgImage, bgImageFit, bgImageScale, npLeft, npTop, npRight, npBottom,
-                    bleedMode, spacingLeft, spacingRight, spacingTop, spacingBottom,
-                ) -> {
+                bgImage.isNotEmpty() &&
+                    sameStyle(
+                        bgImage, bgImageFit, bgImageScale, npLeft, npTop, npRight, npBottom,
+                        bleedMode, spacingLeft, spacingRight, spacingTop, spacingBottom,
+                    ) -> {
                     rangeEndIndex = index
                 }
                 bgImage.isNotEmpty() -> {
@@ -952,16 +962,12 @@ data class TextLine(
             npLeft: Float,
             npRight: Float,
             limit: Float,
-        ): FloatArray {
-            val bw = bitmap.width
-            if (bw <= 0) return floatArrayOf(0f, 0f)
-            val rightCutX = bw - (bw * npRight.coerceIn(0f, 1f)).roundToInt()
-            val leftCutX = (bw * npLeft.coerceIn(0f, 1f)).roundToInt().coerceAtMost(rightCutX)
-            return floatArrayOf(
-                leftCutX.toFloat().coerceAtMost(limit),
-                (bw - rightCutX).toFloat().coerceAtMost(limit),
-            )
-        }
+        ): FloatArray = nineSliceSideWidth(
+            bitmapWidth = bitmap.width,
+            npLeft = npLeft,
+            npRight = npRight,
+            limit = limit,
+        )
 
         /**
          * 手动九宫格绘制：按 [npLeft]/[npTop]/[npRight]/[npBottom]（占位图宽高比例，0-1，

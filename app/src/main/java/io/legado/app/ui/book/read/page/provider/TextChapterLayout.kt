@@ -1,6 +1,7 @@
 package io.legado.app.ui.book.read.page.provider
 
 import android.graphics.Paint
+import android.graphics.Rect
 import android.text.Layout
 import android.text.Spannable
 import android.text.SpannableString
@@ -982,10 +983,14 @@ class TextChapterLayout(
         // 九宫格"强制"策略：HTML 走 StaticLayout，只有把推开的宽度挂到邻字身上（Span），
         // 断行与两端对齐才会一起生效
         val neighborPush = computeNeighborPush(
-            spanned,
-            collectForcedBleedSegments(spanned),
-            textPaint,
-        ) { index -> textPaint.measureText(spanned, index, index + 1) }
+            text = spanned,
+            segments = collectForcedBleedSegments(spanned),
+            textSize = textPaint.textSize,
+            bodySpacing = textPaint.letterSpacing * textPaint.textSize,
+            advance = { index -> textPaint.measureText(spanned, index, index + 1) },
+            inkBounds = { index: Int -> textPaint.charInkBounds(spanned, index) },
+            sideWidth = { segment: BleedSegment -> segment.sideWidth(textPaint.textSize) },
+        )
         columnTrimEnd = neighborPush?.trimEnd
         columnIndentExtra = neighborPush?.indentAdd ?: 0f
         neighborPush?.let { push ->
@@ -1720,13 +1725,18 @@ class TextChapterLayout(
         val indentLength = paragraphIndentLength(text, paragraphIndent, isTitle)
         val bodyStartAligned = !isTitle && indentLength == 0
         val neighborPush = computeNeighborPush(
-            text,
-            collectForcedBleedSegments(charStyles),
-            textPaint,
-            indentLength,
-            titleStartAligned || bodyStartAligned,
-            titleEndAligned || !isTitle,
-        ) { index -> widthsArray.getOrElse(index) { 0f } }
+            text = text,
+            segments = collectForcedBleedSegments(charStyles),
+            textSize = textPaint.textSize,
+            bodySpacing = textPaint.letterSpacing * textPaint.textSize,
+            indentLength = indentLength,
+            lineStartAligned = titleStartAligned || bodyStartAligned,
+            lineEndAligned = titleEndAligned || !isTitle,
+            // 此处早于 widthAdd 写入与 paragraphWidths 切片，读原始复用缓冲
+            advance = { index -> widthsArray.getOrElse(index) { 0f } },
+            inkBounds = { index: Int -> textPaint.charInkBounds(text, index) },
+            sideWidth = { segment: BleedSegment -> segment.sideWidth(textPaint.textSize) },
+        )
         columnTrimEnd = neighborPush?.trimEnd
         columnIndentExtra = neighborPush?.indentAdd ?: 0f
         // 逐列排版在加字符时直接按字符样式让出命中字距，不需要 HTML 路径那份坐标修正
@@ -2327,38 +2337,6 @@ class TextChapterLayout(
      * [trimEnd] 记录加在"匹配区最后一个字"上的那份，建列时要从列末尾扣掉——否则背景会跟着
      * 一起变宽，等于没把邻字推开。
      */
-    private class NeighborPush(val widthAdd: FloatArray, val trimEnd: FloatArray) {
-
-        /**
-         * 段首缩进额外让出的宽度：加在**最后一个缩进字**上，缩进后的文字整体右移。
-         * 两端对齐的缩进列是按固定宽度重建的，读不到 [widthAdd]，所以额外带一份。
-         */
-        var indentAdd: Float = 0f
-
-        /**
-         * 行首额外右移量：匹配从**本行第一列**开始（行首没有邻字可推）时，把外扩量加到
-         * 整行的起始偏移上，背景的左侧边缘就落在文字起始位置（见 [computeNeighborPush]）。
-         */
-        var lineStartAdd: Float = 0f
-
-        /**
-         * 行末额外左移量：匹配到**本行最后一列**（行末没有邻字可推）时，把外扩量从整行的
-         * 起始偏移里扣掉，背景的右侧边缘就落在文字结束位置（见 [computeNeighborPush]）。
-         */
-        var lineEndSub: Float = 0f
-    }
-
-    /** 参与"邻字外推"计算的一段九宫格强制高亮（只保留与背景图外扩相关的字段） */
-    private class BleedSegment(
-        val start: Int,
-        val end: Int,
-        val bgImage: String,
-        val spacingLeft: Float,
-        val spacingRight: Float,
-        val npLeft: Float,
-        val npRight: Float,
-    )
-
     private fun CharStyle.isForcedBleed(): Boolean = bgImage.isNotEmpty() &&
         bgImageFit == bgImageFitNine &&
         bgBleedMode == HighlightRule.BLEED_FORCE
@@ -2375,6 +2353,29 @@ class TextChapterLayout(
     private fun HighlightStyleSpan.isForcedBleed(): Boolean = bgImage.isNotEmpty() &&
         bgImageFit == bgImageFitNine &&
         bgBleedMode == HighlightRule.BLEED_FORCE
+
+    /**
+     * 该段九宫格背景图的左右四角厚度（px）；背景图不可用时返回 null，
+     * 调用方据此跳过整段（含手动间距），与旧实现「拿不到位图就整段跳过」一致。
+     */
+    private fun BleedSegment.sideWidth(textSize: Float): FloatArray? {
+        val bitmap = TextLine.getBgBitmap(bgImage) ?: return null
+        return nineSliceSideWidth(bitmap.width, npLeft, npRight, textSize)
+    }
+
+    /**
+     * 第 [index] 个字符的字形墨迹边界，返回 `[left, right]`（px）。
+     *
+     * 按线程复用 Rect 避免逐字符分配；返回的 IntArray 是新分配的，调用方（bearing）读取后
+     * 立即使用、不做保留，所以复用 Rect 不会串数据。相比旧实现逐字符 `toString()` 再测量，
+     * 这里省掉了一次字符串分配。
+     */
+    private fun TextPaint.charInkBounds(text: CharSequence, index: Int): IntArray {
+        if (index < 0 || index >= text.length) return IntArray(2)
+        val rect = inkBoundsRect.get() ?: Rect().also { inkBoundsRect.set(it) }
+        getTextBounds(text, index, index + 1, rect)
+        return intArrayOf(rect.left, rect.right)
+    }
 
     /** 从整章字符样式数组里收集需要"推开邻字"的九宫格强制段 */
     private fun collectForcedBleedSegments(charStyles: Array<CharStyle?>?): List<BleedSegment> {
@@ -2493,99 +2494,6 @@ class TextChapterLayout(
      * 列可以加宽。此时若该行确实顶着正文列右边界（[lineEndAligned]），把外扩量记进
      * [NeighborPush.lineEndSub]，由调用方从整行的起始偏移里扣掉——背景右侧边缘落在文字结束位置。
      */
-    private fun computeNeighborPush(
-        text: CharSequence,
-        segments: List<BleedSegment>,
-        textPaint: TextPaint,
-        /** 段落首行的缩进长度（0 = 无缩进），左邻字落在缩进里时改用"整段右移" */
-        indentLength: Int = 0,
-        /** 该行文字是否紧贴正文列左边界（行首匹配时要把整行右移，见 [NeighborPush.lineStartAdd]） */
-        lineStartAligned: Boolean = false,
-        /** 该行文字是否紧贴正文列右边界（行末匹配时要把整行左移，见 [NeighborPush.lineEndSub]） */
-        lineEndAligned: Boolean = false,
-        advance: (Int) -> Float,
-    ): NeighborPush? {
-        if (segments.isEmpty()) return null
-        val textSize = textPaint.textSize
-        val bodySpacing = textPaint.letterSpacing * textSize
-        val push = NeighborPush(FloatArray(text.length), FloatArray(text.length))
-        val inkBounds = android.graphics.Rect()
-
-        /** 邻字与匹配区之间已有的空隙：左侧看邻字的右侧空，右侧看邻字的左侧空 */
-        fun bearing(index: Int, isLeftNeighbor: Boolean): Float {
-            val char = text[index].toString()
-            if (char.isBlank()) return advance(index)
-            textPaint.getTextBounds(char, 0, char.length, inkBounds)
-            return if (isLeftNeighbor) {
-                (advance(index) - inkBounds.right).coerceAtLeast(0f)
-            } else {
-                (-inkBounds.left).toFloat().coerceAtLeast(0f)
-            }
-        }
-
-        var applied = false
-        segments.forEach { segment ->
-            val bitmap = TextLine.getBgBitmap(segment.bgImage) ?: return@forEach
-            val sides = TextLine.nineSliceSideWidth(
-                bitmap,
-                segment.npLeft,
-                segment.npRight,
-                textSize,
-            )
-            val spacingLeft = segment.spacingLeft * textSize
-            val spacingRight = segment.spacingRight * textSize
-            // 左侧：把匹配区连同背景一起往右挪，邻字不动
-            if (segment.start > 0) {
-                val index = segment.start - 1
-                if (indentLength > 0 && index < indentLength) {
-                    // 段首缩进：外扩量加在最后一个缩进字上，缩进后的文字整体右移，背景的左侧边缘
-                    // 就落在缩进后的文字起始位置（与匹配文字的距离 = 外扩量，保持不变）
-                    val extra = (sides[0] + spacingLeft).coerceAtLeast(0f)
-                    if (extra > 0f) {
-                        val target = indentLength - 1
-                        push.widthAdd[target] = maxOf(push.widthAdd[target], extra)
-                        push.indentAdd = maxOf(push.indentAdd, extra)
-                        applied = true
-                    }
-                } else {
-                    val size = (sides[0] + spacingLeft + bodySpacing - bearing(index, true))
-                        .coerceAtLeast(0f)
-                    if (size > 0f) {
-                        push.widthAdd[index] = maxOf(push.widthAdd[index], size)
-                        applied = true
-                    }
-                }
-            } else if (lineStartAligned) {
-                // 匹配从本行第一列开始（标题左对齐）：左侧没有列可以加宽，外扩量交给整行起始偏移，
-                // 背景的左侧边缘就落在文字起始位置（与匹配文字的距离 = 外扩量，保持不变）
-                val extra = (sides[0] + spacingLeft).coerceAtLeast(0f)
-                if (extra > 0f) {
-                    push.lineStartAdd = maxOf(push.lineStartAdd, extra)
-                    applied = true
-                }
-            }
-            // 右侧：加在匹配区最后一个字上（它后面的字才会被推开），因此记下要扣回背景的量
-            if (segment.end < text.length) {
-                val index = segment.end - 1
-                val size = (sides[1] + spacingRight + bodySpacing - bearing(segment.end, false))
-                    .coerceAtLeast(0f)
-                if (size > 0f) {
-                    push.widthAdd[index] = maxOf(push.widthAdd[index], size)
-                    push.trimEnd[index] = maxOf(push.trimEnd[index], size)
-                    applied = true
-                }
-            } else if (lineEndAligned) {
-                // 匹配到本行最后一列（标题右对齐最常见）：右侧没有列可以加宽，外扩量从整行起始
-                // 偏移里扣掉，背景的右侧边缘就落在文字结束位置（与匹配文字的距离 = 外扩量，保持不变）
-                val extra = (sides[1] + spacingRight).coerceAtLeast(0f)
-                if (extra > 0f) {
-                    push.lineEndSub = maxOf(push.lineEndSub, extra)
-                    applied = true
-                }
-            }
-        }
-        return push.takeIf { applied }
-    }
 
     /**
      * 已预编译正则的高亮规则，避免排版时重复编译 pattern。
@@ -3021,3 +2929,6 @@ class TextChapterLayout(
         )
     }
 }
+
+/** 字形边界测量用的复用 Rect，按线程隔离（排版可能在不同线程上跑） */
+private val inkBoundsRect = ThreadLocal<Rect>()
