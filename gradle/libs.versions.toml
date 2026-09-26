@@ -272,8 +272,8 @@ ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 room = { id = "androidx.room", version.ref = "room" }
 
 #protobuf = { id = "com.google.protobuf", version = "0.9.4" }
-# ✅Hilt插件，这里key名字必须叫 hilt，id固定
-hilt = { id = "dagger.hilt.android.plugin", version.ref = "hilt" }
+# Hilt 插件：id 必须用 Google Maven 发布的 marker（com.google.dagger.hilt.android），旧 id dagger.hilt.android.plugin 无 marker 无法经 plugins{} 解析
+hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 
 download = { id = "de.undercouch.download", version = "5.6.0" }
 

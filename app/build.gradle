@@ -12,7 +12,7 @@ plugins {
     alias libs.plugins.room
     alias libs.plugins.ksp
     alias libs.plugins.google.services
-    id 'com.google.dagger.hilt.android'
+    alias libs.plugins.hilt
 
 }
 apply from: 'download.gradle'
