@@ -1717,10 +1717,6 @@ class TextChapterLayout(
         // 正文段首无缩进时行首同样是正文列左边界，行首匹配也要整行右移让出背景（段首带缩进时走
         // computeNeighborPush 的缩进右移路径；被图片分割出的续段首行没有缩进、同样适用）；
         // 正文段末匹配落在末行，末行是左对齐的、没有可整体左移的余量，改为按需压缩行宽
-        // widthsArray 是只增不减的复用缓存（见 allocateFloatArray），长度可能大于 text.length、
-        // 尾部残留上一段的数据。先切成与段落等长的精确数组，后续所有按字符下标的读取才不需要
-        // 依赖「缓冲恰好足够长」这个隐式前提——历史上命中字距的越界 bug 就出在这里。
-        val paragraphWidths = widthsArray.sliceForSegment(text.length)
         val indentLength = paragraphIndentLength(text, paragraphIndent, isTitle)
         val bodyStartAligned = !isTitle && indentLength == 0
         val neighborPush = computeNeighborPush(
@@ -1730,7 +1726,7 @@ class TextChapterLayout(
             indentLength,
             titleStartAligned || bodyStartAligned,
             titleEndAligned || !isTitle,
-        ) { index -> paragraphWidths.getOrElse(index) { 0f } }
+        ) { index -> widthsArray.getOrElse(index) { 0f } }
         columnTrimEnd = neighborPush?.trimEnd
         columnIndentExtra = neighborPush?.indentAdd ?: 0f
         // 逐列排版在加字符时直接按字符样式让出命中字距，不需要 HTML 路径那份坐标修正
@@ -1741,6 +1737,11 @@ class TextChapterLayout(
                 if (push.widthAdd[i] != 0f) widthsArray[i] += push.widthAdd[i]
             }
         }
+        // widthsArray 是只增不减的复用缓存（见 allocateFloatArray），长度可能大于 text.length、
+        // 尾部残留上一段的数据。上面把九宫格外推量写进去之后，再切成与段落等长的精确数组，
+        // 后续按字符下标的读取就不必依赖「缓冲恰好足够长」这个隐式前提。
+        // 注意切片必须在 widthAdd 写入之后，否则会漏掉外推量。
+        val paragraphWidths = widthsArray.sliceForSegment(text.length)
         // 命中字距要计入断行，否则行尾命中时整行会被压窄、与预览的换行位置不一致；
         // 但列位置在加字符时按留白让位（见 addCharsToLine*），所以留白只并进"断行用的副本"，
         // 不污染 widthsArray，避免同一份留白被算两次

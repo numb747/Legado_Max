@@ -194,12 +194,25 @@ class LayoutMathTest {
     }
 
     @Test
-    fun `复用缓冲容量足够时切片不重新分配`() {
-        val buffer = floatArrayOf(1f, 2f, 3f, 4f)
-        // 复用缓冲的意义就是避免分配，切片视图应当共享底层数组
+    fun `复用缓冲切片按请求长度截取且不受尾部脏数据影响`() {
+        // FloatArray 没有零拷贝切片，sliceForSegment 必然复制。这里要钉住的是它
+        // 只取前 length 个元素，尾部残留不会渗进结果。
+        val buffer = floatArrayOf(1f, 2f, 99f, 99f)
         val slice = buffer.sliceForSegment(length = 2)
         assertEquals(2, slice.size)
-        assertEquals(1f, slice[0])
-        assertEquals(2f, slice[1])
+        assertEquals(listOf(1f, 2f), slice.toList())
+    }
+
+    @Test
+    fun `复用缓冲容量不足时按请求长度补齐`() {
+        // 等价于原先 allocateFloatArray 的扩容行为：请求长度大于缓冲容量时按请求长度分配
+        val slice = floatArrayOf(1f).sliceForSegment(length = 3)
+        assertEquals(3, slice.size)
+        assertEquals(listOf(1f, 0f, 0f), slice.toList())
+    }
+
+    @Test
+    fun `切片长度为负时返回空数组`() {
+        assertEquals(0, floatArrayOf(1f, 2f).sliceForSegment(-1).size)
     }
 }

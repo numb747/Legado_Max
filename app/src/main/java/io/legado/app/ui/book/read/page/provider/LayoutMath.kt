@@ -99,9 +99,10 @@ internal fun FloatArray.sliceForSegment(length: Int): FloatArray {
  * 组合记号等），这样测量时能把变体选择符和它的基字符当成一个整体，避免 StaticLayout
  * 把基字符宽度单独算错。
  *
- * [widths] 必须是**与 [text] 等长**的宽度数组。旧实现在这里接受「整段宽度数组 +
- * 行内偏移」，但函数体内读的是 `widths[start + i]`，偏移实际上被吃掉了，只是因为
- * 复用缓冲恰好足够长才没越界读脏数据。现在把这条隐式契约变成显式前置条件。
+ * [widths] 必须是**与 [text] 等长**的宽度数组。旧实现接受「整段宽度数组 + 行内偏移」，
+ * 用 `widths[start + i]` 按下标读取，语义本身正确；但这个签名让调用方难以看出「数组必须
+ * 覆盖到 start + text.length」，而传进来的又是只增不减的复用缓冲，正确性于是依赖
+ * 「缓冲恰好比需要的长」这一巧合。改为要求精确等长的数组，把契约显式化。
  */
 internal fun measureTextSplit(
     text: String,
