@@ -43,6 +43,11 @@ import io.legado.app.utils.MD5Utils
 import io.legado.app.utils.printOnDebug
 import io.legado.app.utils.servicePendingIntent
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.Main
 import kotlinx.coroutines.Job
@@ -51,7 +56,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.Response
@@ -280,23 +284,36 @@ class HttpReadAloudService : BaseReadAloudService(),
         httpTts: HttpTTS,
         speakText: String
     ): CacheDataSource.Factory {
+        // ExoPlayer 的 DataSource.Factory#createDataSource 是同步契约，没有 suspend 变体，
+        // 所以这里必须在同步闭包里拿到 getSpeakStream 的结果。做法是提前并发预取，
+        // 闭包内只做有界等待，避免把「取流的网络耗时」全额压到 ExoPlayer 的加载线程上。
+        val streamDeferred = if (speakText.isEmpty()) {
+            null
+        } else {
+            lifecycleScope.async(Dispatchers.IO) {
+                runCatching { getSpeakStream(httpTts, speakText) }
+            }
+        }
         val upstreamFactory = DataSource.Factory {
             InputStreamDataSource {
-                if (speakText.isEmpty()) {
+                if (streamDeferred == null) {
                     null
                 } else {
-                    kotlin.runCatching {
+                    runCatching {
+                        // 预取通常已完成，此处的等待是零成本；只有网络未返回时才会真正阻塞，
+                        // 且有上限，不会让加载线程无限期挂住。
                         runBlocking(lifecycleScope.coroutineContext[Job]!!) {
-                            getSpeakStream(httpTts, speakText)
-                        }
+                            withTimeout(SPEAK_STREAM_JOIN_TIMEOUT_MS) { streamDeferred.await() }
+                        }.getOrThrow()
                     }.onFailure {
                         when (it) {
                             is InterruptedException,
-                            is CancellationException -> Unit
+                            is CancellationException,
+                            is TimeoutCancellationException -> Unit
 
                             else -> pauseReadAloud()
                         }
-                    }.getOrThrow()
+                    }.getOrNull()
                 } ?: resources.openRawResource(R.raw.silent_sound)
             }
         }
@@ -615,3 +632,6 @@ class HttpReadAloudService : BaseReadAloudService(),
     }
 
 }
+
+/** 同步闭包内等待 TTS 取流的最长时间，超时回落到静音流而非挂住 ExoPlayer 加载线程 */
+private const val SPEAK_STREAM_JOIN_TIMEOUT_MS = 120_000L
