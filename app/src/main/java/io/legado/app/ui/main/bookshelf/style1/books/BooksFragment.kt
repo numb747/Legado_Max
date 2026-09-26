@@ -268,7 +268,7 @@ class BooksFragment() :
             // 且只有本处有「按作者」档）
             activityViewModel.bookshelfGateway.observeShelfByGroup(
                 groupId,
-                BookShelfSort.of(bookSort),
+                BookShelfSort.fromGroupSort(bookSort, queryOrdered = true),
             ).flowWithLifecycleAndDatabaseChangeFirst(
                 viewLifecycleOwner.lifecycle,
                 Lifecycle.State.STARTED,
