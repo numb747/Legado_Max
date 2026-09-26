@@ -231,15 +231,16 @@ class LayoutMathTest {
         private val inkLeft: Int = 0,
         private val inkRight: Int = 20,
     ) {
-        val sideWidthCalls = ArrayList<BleedSegment>()
+        /** 被询问过侧宽的段数，用于断言「背景图不可用」路径确实走了一遍 */
+        var sideWidthCallCount = 0
 
         fun sideWidth(segment: BleedSegment): FloatArray? {
-            sideWidthCalls.add(segment)
+            sideWidthCallCount++
             return sides
         }
 
         fun advance(index: Int) = advancePerChar
-        fun inkBounds(index: Int) = intArrayOf(inkLeft, inkRight)
+        fun inkBounds(index: Int) = InkBounds(inkLeft, inkRight)
     }
 
     private fun segment(
@@ -359,23 +360,24 @@ class LayoutMathTest {
             metrics = metrics,
         )
         assertNull(result)
-        assertEquals(1, metrics.sideWidthCalls.size)
+        assertEquals(1, metrics.sideWidthCallCount)
     }
 
     @Test
-    fun `多个段取同一列上的较大外推量`() {
+    fun `多个段写同一列时取较大值而不是相加`() {
+        // 两段都把外推量写到 index 2：段 A 的段末列（右侧分支）与段 B 的左侧邻字列。
+        // 用不同的手动间距让两段算出不同值，才能验证是 maxOf 而不是相加。
+        // 注意 spacingLeft 是比例而非像素，函数内会乘 textSize（20）：
+        // 0.25 → 5px，所以段 B 的量是 10 + 5 = 15。
         val result = push(
             text = "abcdef",
             segments = listOf(
-                segment(start = 2, end = 4),
-                segment(start = 3, end = 5),
+                segment(start = 0, end = 3), // 右侧写 index 2：厚度 10
+                segment(start = 3, end = 5, spacingLeft = 0.25f), // 左侧写 index 2：10 + 5 = 15
             ),
         )
-        // index 2 同时是「段1 的段末列」与「段2 的左侧邻字列」，
-        // 两者都算到它身上，取较大值而不是相加
-        val index2 = result?.widthAdd?.get(2) ?: 0f
-        assertTrue("index 2 应当被加宽", index2 > 0f)
-        assertEquals(maxOf(10f, 9f), index2)
+        // 15（较大者）而不是 25（相加）
+        assertEquals(15f, result?.widthAdd?.get(2))
     }
 
     @Test
@@ -390,19 +392,44 @@ class LayoutMathTest {
     }
 
     @Test
-    fun `外推量为零时不产生结果`() {
-        // 四角厚度 0 + 间距 0 + 字距 0 - 已有空隙 0 = 0，全部为 0 则不应有外推
-        val metrics = FakeMetrics(sides = floatArrayOf(0f, 0f))
-        assertNull(push("abcd", listOf(segment(start = 2, end = 4)), metrics = metrics))
+    fun `全部外推量为零时才不产生结果`() {
+        // 四角厚度 0 + 间距 0 + 字距 0 - 已有空隙 0 = 0，唯一一段不产生外推 → null
+        val zero = FakeMetrics(sides = floatArrayOf(0f, 0f))
+        assertNull(push("abcd", listOf(segment(start = 2, end = 4)), metrics = zero))
+        // 一段为零、另一段非零：仍要返回结果（锁住 applied 标志，而不是「恰好全零」）
+        val mixed = push(
+            text = "abcdef",
+            segments = listOf(
+                segment(start = 1, end = 2), // 左侧邻字 index 0，正常产生
+                segment(start = 4, end = 5), // 右侧邻字 index 5 在末尾，非行末对齐 → 不产生
+            ),
+        )
+        assertTrue("有任一段产生外推就应返回结果", mixed != null)
+        assertTrue("index 0 应被加宽", (mixed?.widthAdd?.get(0) ?: 0f) > 0f)
     }
 
     @Test
-    fun `空白邻字不扣字形空隙`() {
-        // 非空白邻字：bearing = 推进宽度 - 墨迹右边界 = 20 - 20 = 0，外推量 10
+    fun `空白邻字的字形空隙按整个推进宽度算`() {
+        // 非空白邻字：bearing = 推进宽度 - 墨迹右边界 = 20 - 20 = 0，外推量 = 厚度 10
         val nonBlank = push("axbd", listOf(segment(start = 2, end = 4)))
         assertEquals(10f, nonBlank?.widthAdd?.get(1))
         // 空白邻字：bearing 直接取推进宽度 20（不去查墨迹），10 - 20 被夹到 0，
-        // 整段因此不产生任何外推，返回 null
-        assertNull(push("a bd", listOf(segment(start = 2, end = 4))))
+        // 空白邻字本身因此拿不到任何外推
+        val blank = push("a bd", listOf(segment(start = 2, end = 4)))
+        assertTrue("空白邻字的这一列不应被加宽", (blank?.widthAdd?.get(1) ?: 0f) == 0f)
+    }
+
+    @Test
+    fun `字形墨迹边界影响两侧空隙的扣除量`() {
+        // 推进宽度 20、墨迹 [0, 20] 时两侧空隙都是 0，外推量 = 厚度 10
+        val tight = push("abcd", listOf(segment(start = 2, end = 4)))
+        assertEquals(10f, tight?.widthAdd?.get(1))
+        // 墨迹右边界收到 15（字符右侧留 5px 空）：左侧邻字外推量 = 10 - 5 = 5
+        val loose = push(
+            text = "abcd",
+            segments = listOf(segment(start = 2, end = 4)),
+            metrics = FakeMetrics(inkRight = 15),
+        )
+        assertEquals(5f, loose?.widthAdd?.get(1))
     }
 }

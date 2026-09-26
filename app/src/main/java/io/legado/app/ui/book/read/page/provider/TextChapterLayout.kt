@@ -2330,13 +2330,6 @@ class TextChapterLayout(
         return floatArray
     }
 
-    /**
-     * "邻字外推"的结果。
-     *
-     * [widthAdd] 参与断行与两端对齐：加在**邻字自己**的推进量上，所以剩下的文字仍然整齐；
-     * [trimEnd] 记录加在"匹配区最后一个字"上的那份，建列时要从列末尾扣掉——否则背景会跟着
-     * 一起变宽，等于没把邻字推开。
-     */
     private fun CharStyle.isForcedBleed(): Boolean = bgImage.isNotEmpty() &&
         bgImageFit == bgImageFitNine &&
         bgBleedMode == HighlightRule.BLEED_FORCE
@@ -2366,15 +2359,15 @@ class TextChapterLayout(
     /**
      * 第 [index] 个字符的字形墨迹边界，返回 `[left, right]`（px）。
      *
-     * 按线程复用 Rect 避免逐字符分配；返回的 IntArray 是新分配的，调用方（bearing）读取后
-     * 立即使用、不做保留，所以复用 Rect 不会串数据。相比旧实现逐字符 `toString()` 再测量，
-     * 这里省掉了一次字符串分配。
+     * 复用 Rect 是为了省掉测量矩形的分配（旧的 `getTextBounds` 也是复用矩形），相比旧实现
+     * 逐字符 `toString()` 再测量省掉一次字符串分配。返回的 [InkBounds] 是新建的，调用方
+     * 读取后立即使用、不做保留。
      */
-    private fun TextPaint.charInkBounds(text: CharSequence, index: Int): IntArray {
-        if (index < 0 || index >= text.length) return IntArray(2)
+    private fun TextPaint.charInkBounds(text: CharSequence, index: Int): InkBounds {
+        if (index < 0 || index >= text.length) return InkBounds(0, 0)
         val rect = inkBoundsRect.get() ?: Rect().also { inkBoundsRect.set(it) }
         getTextBounds(text, index, index + 1, rect)
-        return intArrayOf(rect.left, rect.right)
+        return InkBounds(rect.left, rect.right)
     }
 
     /** 从整章字符样式数组里收集需要"推开邻字"的九宫格强制段 */

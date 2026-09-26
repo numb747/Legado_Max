@@ -169,8 +169,8 @@ internal fun computeNeighborPush(
     lineEndAligned: Boolean = false,
     /** 第 index 个字符的推进宽度（px） */
     advance: (Int) -> Float,
-    /** 第 index 个字符的字形墨迹边界，返回 [left, right]（px），用于扣除邻字已有的空隙 */
-    inkBounds: (Int) -> IntArray,
+    /** 第 index 个字符的字形墨迹边界（px），用于扣除邻字已有的空隙 */
+    inkBounds: (Int) -> InkBounds,
     /** 九宫格背景图左右四角厚度 [左, 右]（px）；返回 null 表示该段背景图不可用，整段跳过 */
     sideWidth: (BleedSegment) -> FloatArray?,
 ): NeighborPush? {
@@ -182,9 +182,9 @@ internal fun computeNeighborPush(
         if (text[index].isWhitespace()) return advance(index)
         val bounds = inkBounds(index)
         return if (isLeftNeighbor) {
-            (advance(index) - bounds[1]).coerceAtLeast(0f)
+            (advance(index) - bounds.right).coerceAtLeast(0f)
         } else {
-            (-bounds[0]).toFloat().coerceAtLeast(0f)
+            (-bounds.left).toFloat().coerceAtLeast(0f)
         }
     }
 
@@ -248,6 +248,20 @@ internal fun computeNeighborPush(
     return push.takeIf { applied }
 }
 
+/**
+ * 一个字符的字形墨迹边界（px）。左边界通常为 0 或负值，右边界通常等于推进宽度。
+ *
+ * 用具名类型而不是裸 IntArray，是为了让 `-bounds.left` 这类符号运算不至于靠下标记忆。
+ */
+internal data class InkBounds(val left: Int, val right: Int)
+
+/**
+ * "邻字外推"的结果。
+ *
+ * [widthAdd] 参与断行与两端对齐：加在**邻字自己**的推进量上，所以剩下的文字仍然整齐；
+ * [trimEnd] 记录加在"匹配区最后一个字"上的那份，建列时要从列末尾扣掉——否则背景会跟着
+ * 一起变宽，等于没把邻字推开。
+ */
 internal class NeighborPush(val widthAdd: FloatArray, val trimEnd: FloatArray) {
 
     /**
