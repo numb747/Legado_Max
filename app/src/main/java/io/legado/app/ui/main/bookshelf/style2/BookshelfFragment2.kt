@@ -28,7 +28,7 @@ import io.legado.app.help.book.BookTagMatcher
 import io.legado.app.help.book.toSmartTagSnapshot
 import io.legado.app.help.config.AppConfig
 import io.legado.app.domain.model.BookShelfSort
-import io.legado.app.domain.model.toMinimalBook
+import io.legado.app.ui.main.bookshelf.toMinimalBook
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.ui.book.group.GroupEditDialog

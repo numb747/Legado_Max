@@ -11,7 +11,7 @@ import androidx.lifecycle.Lifecycle
 import com.google.android.flexbox.FlexboxLayout
 import io.legado.app.base.adapter.ItemViewHolder
 import io.legado.app.domain.model.BookShelfItem
-import io.legado.app.domain.model.toMinimalBook
+import io.legado.app.ui.main.bookshelf.toMinimalBook
 import io.legado.app.databinding.ItemBookshelfListBinding
 import io.legado.app.help.book.BookTagMatcher
 import io.legado.app.help.book.toSmartTagSnapshot

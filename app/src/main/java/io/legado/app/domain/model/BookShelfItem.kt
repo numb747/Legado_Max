@@ -19,9 +19,13 @@ import kotlin.math.min
  * 一并搬来的还有原先定义在 `BookShelfDisplay` 上的派生行为（阅读进度、未读章数、
  * 简介纯文本等）——它们是展示逻辑，本来就属于这里。
  *
- * [readConfig] 保留 `Book.ReadConfig` 原始类型：它在阅读进度计算与阅读模拟里被
- * 大量使用，为它再造一层模型没有收益，且 `Book.ReadConfig` 是纯值对象。
- * 这是**有意的例外**，登记在此以免后来者以为是遗漏。
+ * ## 对 `data` 包唯一的依赖
+ *
+ * [readConfig] 保留 `Book.ReadConfig` 原始类型（因此本文件仍 import `Book`）：
+ * 它是纯值对象、无 IO，被阅读进度与阅读模拟直接使用，为它再造一层模型没有收益。
+ * 除此之外本文件不使用 `Book` 的任何其他成员，也**不对外引出** `Book`——
+ * 「转成 `Book` 打开阅读界面」的转换放在 UI 包（`ui/main/bookshelf/BookShelfItemMapping.kt`），
+ * 因为它会把实体带进调用链，不该由 `domain` 层提供。
  */
 data class BookShelfItem(
     val bookUrl: String,
@@ -117,40 +121,3 @@ data class BookShelfItem(
 
     private fun readSimulating(): Boolean = readConfig?.readSimulating == true
 }
-
-/**
- * 转换为最小化 [Book] 对象，用于书架点击打开阅读界面。
- *
- * 包含 `startActivityForBook` 所需的全部字段（type、origin、bookUrl），
- * 但省略了 tocUrl、charset 等阅读界面内部会自行加载的字段。
- *
- * 注意这个转换**把数据层类型带回 UI 调用链**（`Book` 是 entity），但调用点是
- * 「打开阅读界面」这个既有 API 边界，阅读界面本身依赖 `Book`，无法避免。
- */
-fun BookShelfItem.toMinimalBook(): Book = Book(
-    bookUrl = bookUrl,
-    origin = origin,
-    originName = originName,
-    name = name,
-    author = author,
-    kind = kind,
-    customTag = customTag,
-    intro = intro,
-    customIntro = customIntro,
-    coverUrl = coverUrl,
-    customCoverUrl = customCoverUrl,
-    wordCount = wordCount,
-    type = type,
-    group = group,
-    latestChapterTitle = latestChapterTitle,
-    latestChapterTime = latestChapterTime,
-    lastCheckCount = lastCheckCount,
-    totalChapterNum = totalChapterNum,
-    durChapterTitle = durChapterTitle,
-    durChapterIndex = durChapterIndex,
-    durChapterPos = durChapterPos,
-    durChapterTime = durChapterTime,
-    canUpdate = canUpdate,
-    order = order,
-    readConfig = readConfig,
-)

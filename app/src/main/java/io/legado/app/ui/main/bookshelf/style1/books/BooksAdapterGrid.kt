@@ -7,7 +7,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.viewbinding.ViewBinding
 import io.legado.app.base.adapter.ItemViewHolder
 import io.legado.app.domain.model.BookShelfItem
-import io.legado.app.domain.model.toMinimalBook
+import io.legado.app.ui.main.bookshelf.toMinimalBook
 import io.legado.app.databinding.ItemBookshelfGrid2Binding
 import io.legado.app.databinding.ItemBookshelfGridBinding
 import io.legado.app.help.config.AppConfig

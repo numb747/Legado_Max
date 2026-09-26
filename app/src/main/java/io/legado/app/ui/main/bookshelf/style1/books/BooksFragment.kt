@@ -31,7 +31,7 @@ import io.legado.app.lib.theme.primaryColor
 import io.legado.app.ui.book.info.BookInfoActivity
 import io.legado.app.ui.main.MainActivity
 import io.legado.app.domain.model.BookShelfSort
-import io.legado.app.domain.model.toMinimalBook
+import io.legado.app.ui.main.bookshelf.toMinimalBook
 import io.legado.app.ui.main.MainViewModel
 import io.legado.app.utils.flowWithLifecycleAndDatabaseChangeFirst
 import io.legado.app.utils.observeEvent
