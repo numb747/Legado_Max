@@ -2,6 +2,7 @@ package io.legado.app.ui.book.read.page.provider
 
 import android.graphics.Paint
 import android.graphics.Rect
+import android.os.Build
 import android.text.Layout
 import android.text.Spannable
 import android.text.SpannableString
@@ -2366,7 +2367,14 @@ class TextChapterLayout(
     private fun TextPaint.charInkBounds(text: CharSequence, index: Int): InkBounds {
         if (index < 0 || index >= text.length) return InkBounds(0, 0)
         val rect = inkBoundsRect.get() ?: Rect().also { inkBoundsRect.set(it) }
-        getTextBounds(text, index, index + 1, rect)
+        // CharSequence 重载是 API 29 才有的，低版本只能退回 String 重载（API 1）。
+        // 回退路径要多一次单字符 toString() 分配，但只在 API < 29 上发生；
+        // 高版本走上面的重载，省掉这次分配。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            getTextBounds(text, index, index + 1, rect)
+        } else {
+            getTextBounds(text.subSequence(index, index + 1).toString(), 0, 1, rect)
+        }
         return InkBounds(rect.left, rect.right)
     }
 
