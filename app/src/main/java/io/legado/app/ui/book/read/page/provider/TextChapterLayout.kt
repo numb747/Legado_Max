@@ -1197,37 +1197,37 @@ class TextChapterLayout(
                 // 与命中字距挂的 BoundarySpacingSpan 都不算
                 spanned.getSpans(charIndex, charIndex + 1, ReplacementSpan::class.java)
                     .firstOrNull { it !is HighlightSpacingSpan && it !is BoundarySpacingSpan }?.let { _ ->
-                    // 自定义标签
-                    if (char == HR_PLACE_CHAR) {
-                        columns.add(
-                            TextHtmlColumn(
-                                absStartX.toFloat(),
-                                (absStartX + width - paddingRight).toFloat(),
-                                HR_PLACE_STR,
-                                textSize,
-                                textColor,
-                                linkUrl,
-                                underlineMode,
-                                underlineColor,
-                                bgColor = bgColor,
-                                bgImage = bgImage,
-                                bgImageFit = bgImageFit,
-                                bgImageScale = bgImageScale,
-                                npLeft = npLeft,
-                                npTop = npTop,
-                                npRight = npRight,
-                                npBottom = npBottom,
-                                bgBleedMode = bgBleedMode,
-                                bgSpacingLeft = bgSpacingLeft,
-                                bgSpacingRight = bgSpacingRight,
-                                bgSpacingTop = bgSpacingTop,
-                                bgSpacingBottom = bgSpacingBottom,
-                                fontPath = highlightFontPath,
-                            ),
-                        )
-                        needAddText = false
+                        // 自定义标签
+                        if (char == HR_PLACE_CHAR) {
+                            columns.add(
+                                TextHtmlColumn(
+                                    absStartX.toFloat(),
+                                    (absStartX + width - paddingRight).toFloat(),
+                                    HR_PLACE_STR,
+                                    textSize,
+                                    textColor,
+                                    linkUrl,
+                                    underlineMode,
+                                    underlineColor,
+                                    bgColor = bgColor,
+                                    bgImage = bgImage,
+                                    bgImageFit = bgImageFit,
+                                    bgImageScale = bgImageScale,
+                                    npLeft = npLeft,
+                                    npTop = npTop,
+                                    npRight = npRight,
+                                    npBottom = npBottom,
+                                    bgBleedMode = bgBleedMode,
+                                    bgSpacingLeft = bgSpacingLeft,
+                                    bgSpacingRight = bgSpacingRight,
+                                    bgSpacingTop = bgSpacingTop,
+                                    bgSpacingBottom = bgSpacingBottom,
+                                    fontPath = highlightFontPath,
+                                ),
+                            )
+                            needAddText = false
+                        }
                     }
-                }
                 if (needAddText) {
                     columns.add(
                         TextHtmlColumn(
@@ -1702,17 +1702,26 @@ class TextChapterLayout(
         // 九宫格"强制"策略：把左右邻字向外推开一个正文字距。加宽写进 widthsArray 参与断行与两端
         // 对齐，列末尾再按 trimEnd 扣回来，保证背景本身不被撑宽（见 computeNeighborPush）
         // 标题左对齐（且没有被"居中"分支接管）时行首就是正文列左边界，行首匹配要靠整行右移让出背景
-        val titleStartAligned = isTitle && !isMiddleTitle && !isRightTitle &&
-            !emptyContent && !isVolumeTitle &&
+        val titleStartAligned = isTitle &&
+            !isMiddleTitle &&
+            !isRightTitle &&
+            !emptyContent &&
+            !isVolumeTitle &&
             imageStyle?.uppercase() != Book.imgStyleSingle
         // 标题右对齐时行末（最后一行/单行）就是正文列右边界，行末匹配要靠整行左移让出背景
-        val titleEndAligned = isTitle && isRightTitle &&
-            !emptyContent && !isVolumeTitle &&
+        val titleEndAligned = isTitle &&
+            isRightTitle &&
+            !emptyContent &&
+            !isVolumeTitle &&
             imageStyle?.uppercase() != Book.imgStyleSingle
         // 正文段首无缩进时行首同样是正文列左边界，行首匹配也要整行右移让出背景（段首带缩进时走
         // computeNeighborPush 的缩进右移路径；被图片分割出的续段首行没有缩进、同样适用）；
         // 正文段末匹配落在末行，末行是左对齐的、没有可整体左移的余量，改为按需压缩行宽
-        val indentLength = paragraphIndentLength(text, isTitle)
+        // widthsArray 是只增不减的复用缓存（见 allocateFloatArray），长度可能大于 text.length、
+        // 尾部残留上一段的数据。先切成与段落等长的精确数组，后续所有按字符下标的读取才不需要
+        // 依赖「缓冲恰好足够长」这个隐式前提——历史上命中字距的越界 bug 就出在这里。
+        val paragraphWidths = widthsArray.sliceForSegment(text.length)
+        val indentLength = paragraphIndentLength(text, paragraphIndent, isTitle)
         val bodyStartAligned = !isTitle && indentLength == 0
         val neighborPush = computeNeighborPush(
             text,
@@ -1721,7 +1730,7 @@ class TextChapterLayout(
             indentLength,
             titleStartAligned || bodyStartAligned,
             titleEndAligned || !isTitle,
-        ) { index -> widthsArray.getOrElse(index) { 0f } }
+        ) { index -> paragraphWidths.getOrElse(index) { 0f } }
         columnTrimEnd = neighborPush?.trimEnd
         columnIndentExtra = neighborPush?.indentAdd ?: 0f
         // 逐列排版在加字符时直接按字符样式让出命中字距，不需要 HTML 路径那份坐标修正
@@ -1735,15 +1744,11 @@ class TextChapterLayout(
         // 命中字距要计入断行，否则行尾命中时整行会被压窄、与预览的换行位置不一致；
         // 但列位置在加字符时按留白让位（见 addCharsToLine*），所以留白只并进"断行用的副本"，
         // 不污染 widthsArray，避免同一份留白被算两次
-        // 注意 widthsArray 是复用缓存，长度可能大于 text.length（见 allocateFloatArray，
-        // 上一段更长时尾部留下的还是脏数据），这里只能按文本长度取值
         val matchSpacingWidths = charStyles.matchSpacingWidths(text.length)
         val layoutWidthsArray = if (matchSpacingWidths == null) {
-            widthsArray
+            paragraphWidths
         } else {
-            FloatArray(text.length) { index ->
-                widthsArray.getOrElse(index) { 0f } + matchSpacingWidths[index]
-            }
+            FloatArray(text.length) { index -> paragraphWidths[index] + matchSpacingWidths[index] }
         }
         val layout = if (useZhLayout) {
             val (words, widths) = measureTextSplit(text, layoutWidthsArray)
@@ -1811,7 +1816,11 @@ class TextChapterLayout(
             prepareNextPageIfNeed(durY + highlightLineTop + textHeight + highlightLineBottom)
             // 本行命中字距实际占的宽度：两端对齐与标题对齐的基准都要含它，否则整行右侧溢出
             val lineMatchSpacing = charStyles.measureLineMatchSpacing(lineStart, lineEnd)
-            val (words, widths) = measureTextSplit(lineText, widthsArray, lineStart)
+            // 宽度必须与 lineText 等长，所以从段落精确数组里按行范围切出来
+            val (words, widths) = measureTextSplit(
+                lineText,
+                paragraphWidths.copyOfRange(lineStart, lineStart + lineText.length),
+            )
             val desiredWidth = widths.fastSum()
             textLine.text = lineText
             // 行首匹配让出的外扩量加在整行起始偏移上（标题首行；正文无缩进的段首同理，
@@ -1933,33 +1942,6 @@ class TextChapterLayout(
         durY += textHeight * paragraphSpacing / 10f
     }
 
-    /** 合并两份"额外宽度"数组（九宫格外推 + 命中字距），都为 null 时返回 null */
-    private fun mergeWidthAdd(a: FloatArray?, b: FloatArray?): FloatArray? = when {
-        a == null -> b
-        b == null -> a
-        else -> FloatArray(a.size) { a[it] + b.getOrElse(it) { 0f } }
-    }
-
-    /**
-     * 命中行上下行距：取 [start, end) 范围内命中字符给出的上/下留白（px），无命中行为 (0, 0)。
-     */
-    private fun extractLineSpacing(
-        charStyles: Array<CharStyle?>?,
-        start: Int,
-        end: Int,
-    ): Pair<Float, Float> {
-        if (charStyles == null || end <= start) return 0f to 0f
-        var top = 0f
-        var bottom = 0f
-        for (index in start.coerceAtLeast(0) until minOf(end, charStyles.size)) {
-            val style = charStyles[index] ?: continue
-            if (!style.lineSpacingEnabled) continue
-            if (style.lineSpacingTop > top) top = style.lineSpacingTop
-            if (style.lineSpacingBottom > bottom) bottom = style.lineSpacingBottom
-        }
-        return top to bottom
-    }
-
     private fun calcTextLinePosition(
         textPages: ArrayList<TextPage>,
         textLine: TextLine,
@@ -2034,7 +2016,7 @@ class TextChapterLayout(
             addCharsToLineMiddle(
                 book, absStartX, textLine, text1, textPaint,
                 // 整行右移让出背景后，两端对齐的终点要扣回同样的量，行尾仍落在正文列右边界
-                //（有缩进时 startExtra 恒为 0，缩进路径不受影响）
+                // （有缩进时 startExtra 恒为 0，缩进路径不受影响）
                 desiredWidth + startExtra + lineMatchSpacing, x, textWidths1, srcList, clickList,
                 charStyles, lineStart + bodyIndent.length,
                 clampNegativeResidual = lineMatchSpacing > 0f,
@@ -2376,18 +2358,22 @@ class TextChapterLayout(
         val npRight: Float,
     )
 
-    private fun CharStyle.isForcedBleed(): Boolean =
-        bgImage.isNotEmpty() && bgImageFit == bgImageFitNine &&
-            bgBleedMode == HighlightRule.BLEED_FORCE
+    private fun CharStyle.isForcedBleed(): Boolean = bgImage.isNotEmpty() &&
+        bgImageFit == bgImageFitNine &&
+        bgBleedMode == HighlightRule.BLEED_FORCE
 
-    private fun CharStyle?.sameBleedAs(other: CharStyle): Boolean =
-        this != null && bgImage == other.bgImage && bgImageFit == other.bgImageFit &&
-            bgBleedMode == other.bgBleedMode && npLeft == other.npLeft && npRight == other.npRight &&
-            bgSpacingLeft == other.bgSpacingLeft && bgSpacingRight == other.bgSpacingRight
+    private fun CharStyle?.sameBleedAs(other: CharStyle): Boolean = this != null &&
+        bgImage == other.bgImage &&
+        bgImageFit == other.bgImageFit &&
+        bgBleedMode == other.bgBleedMode &&
+        npLeft == other.npLeft &&
+        npRight == other.npRight &&
+        bgSpacingLeft == other.bgSpacingLeft &&
+        bgSpacingRight == other.bgSpacingRight
 
-    private fun HighlightStyleSpan.isForcedBleed(): Boolean =
-        bgImage.isNotEmpty() && bgImageFit == bgImageFitNine &&
-            bgBleedMode == HighlightRule.BLEED_FORCE
+    private fun HighlightStyleSpan.isForcedBleed(): Boolean = bgImage.isNotEmpty() &&
+        bgImageFit == bgImageFitNine &&
+        bgBleedMode == HighlightRule.BLEED_FORCE
 
     /** 从整章字符样式数组里收集需要"推开邻字"的九宫格强制段 */
     private fun collectForcedBleedSegments(charStyles: Array<CharStyle?>?): List<BleedSegment> {
@@ -2404,8 +2390,13 @@ class TextChapterLayout(
             while (end < charStyles.size && charStyles[end].sameBleedAs(style)) end++
             segments.add(
                 BleedSegment(
-                    index, end, style.bgImage,
-                    style.bgSpacingLeft, style.bgSpacingRight, style.npLeft, style.npRight,
+                    index,
+                    end,
+                    style.bgImage,
+                    style.bgSpacingLeft,
+                    style.bgSpacingRight,
+                    style.npLeft,
+                    style.npRight,
                 ),
             )
             index = end
@@ -2423,8 +2414,13 @@ class TextChapterLayout(
             if (start < end) {
                 segments.add(
                     BleedSegment(
-                        start, end, span.bgImage,
-                        span.bgSpacingLeft, span.bgSpacingRight, span.npLeft, span.npRight,
+                        start,
+                        end,
+                        span.bgImage,
+                        span.bgSpacingLeft,
+                        span.bgSpacingRight,
+                        span.npLeft,
+                        span.npRight,
                     ),
                 )
             }
@@ -2472,13 +2468,6 @@ class TextChapterLayout(
     /**
      * 段落首行的缩进长度；没有缩进（标题、用户把缩进设为 0、非段落开头）时返回 0。
      */
-    private fun paragraphIndentLength(text: CharSequence, isTitle: Boolean): Int {
-        if (isTitle) return 0
-        val indent = paragraphIndent
-        if (indent.isEmpty() || text.length <= indent.length) return 0
-        return if (text.startsWith(indent)) indent.length else 0
-    }
-
     /**
      * 九宫格"强制"策略：把左右邻字向外推开的宽度。
      *
@@ -2537,7 +2526,10 @@ class TextChapterLayout(
         segments.forEach { segment ->
             val bitmap = TextLine.getBgBitmap(segment.bgImage) ?: return@forEach
             val sides = TextLine.nineSliceSideWidth(
-                bitmap, segment.npLeft, segment.npRight, textSize,
+                bitmap,
+                segment.npLeft,
+                segment.npRight,
+                textSize,
             )
             val spacingLeft = segment.spacingLeft * textSize
             val spacingRight = segment.spacingRight * textSize
@@ -2592,35 +2584,6 @@ class TextChapterLayout(
             }
         }
         return push.takeIf { applied }
-    }
-
-    private fun measureTextSplit(
-        text: String,
-        widthsArray: FloatArray,
-        start: Int = 0,
-    ): Pair<ArrayList<String>, ArrayList<Float>> {
-        val length = text.length
-        var clusterCount = 0
-        for (i in start..<start + length) {
-            if (widthsArray[i] > 0) clusterCount++
-        }
-        val widths = ArrayList<Float>(clusterCount)
-        val stringList = ArrayList<String>(clusterCount)
-        var i = 0
-        while (i < length) {
-            val clusterBaseIndex = i++
-            widths.add(widthsArray[start + clusterBaseIndex])
-            while (i < length && widthsArray[start + i] == 0f && !isZeroWidthChar(text[i])) {
-                i++
-            }
-            stringList.add(text.substring(clusterBaseIndex, i))
-        }
-        return stringList to widths
-    }
-
-    private fun isZeroWidthChar(char: Char): Boolean {
-        val code = char.code
-        return code == 8203 || code == 8204 || code == 8205 || code == 8288
     }
 
     /**
