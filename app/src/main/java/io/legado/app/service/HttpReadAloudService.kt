@@ -300,6 +300,9 @@ class HttpReadAloudService :
                 if (streamDeferred == null) {
                     null
                 } else {
+                    // 失败语义与主路径 downloadAndPlayAudios 保持一致：取流失败就暂停朗读，
+                    // 不能让用户对着一段静音一直听下去。取消/中断/超时属于「正常收尾」不暂停，
+                    // 其余异常（连接失败、JS 报错等）一律暂停。
                     runCatching {
                         // 预取通常已完成，此处的等待是零成本；只有网络未返回时才会真正阻塞，
                         // 且有上限，不会让加载线程无限期挂住。
@@ -315,7 +318,7 @@ class HttpReadAloudService :
 
                             else -> pauseReadAloud()
                         }
-                    }.getOrNull()
+                    }.getOrThrow()
                 } ?: resources.openRawResource(R.raw.silent_sound)
             }
         }
