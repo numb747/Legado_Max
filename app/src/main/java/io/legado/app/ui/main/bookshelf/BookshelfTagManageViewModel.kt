@@ -7,6 +7,8 @@ import androidx.room.withTransaction
 import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
 import io.legado.app.data.appDb
+import io.legado.app.data.repository.BookGroupRepository
+import io.legado.app.domain.gateway.BookGroupGateway
 import io.legado.app.data.dao.BookTagInfo
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.help.book.BookTagHelper
@@ -35,6 +37,10 @@ class BookshelfTagManageViewModel(
 
     private var focusGroupId: Long = BookGroup.IdAll
 
+    /** 分组子域的数据入口。本类不继承 BaseViewModel，故直接持有 gateway 实例 */
+    private val groupGateway: BookGroupGateway =
+        BookGroupRepository(appDb, appDb.bookGroupDao, appDb.bookDao)
+
     private val _uiState = MutableStateFlow(BookshelfTagManageUiState())
     val uiState: StateFlow<BookshelfTagManageUiState> = _uiState.asStateFlow()
 
@@ -54,9 +60,8 @@ class BookshelfTagManageViewModel(
                 val groups = appDb.bookGroupDao.all
                     .filter { it.groupId != BookGroup.IdRoot }
                     .sortedBy { it.order }
-                val userGroupMask = groups.asSequence()
-                    .filter { it.groupId > 0 }
-                    .fold(0L) { acc, group -> acc or group.groupId }
+                // 掩码统一从 gateway 取，避免与书架列表页的 fold 各写一份
+                val userGroupMask = groupGateway.userGroupMask()
                 // 分组删除后可能在配置里留下孤儿标签项：这里统一丢弃并写回，
                 // 否则它们只在书籍详情页的可选标签里出现，管理页却无法删除
                 val validGroupIds = groups.mapTo(HashSet()) { it.groupId }
