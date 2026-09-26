@@ -10,7 +10,9 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
+import io.legado.app.data.repository.BookGroupRepository
 import io.legado.app.data.repository.BookshelfRepository
+import io.legado.app.domain.gateway.BookGroupGateway
 import io.legado.app.domain.gateway.BookshelfGateway
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.config.AppConfig
@@ -48,6 +50,22 @@ class BookshelfViewModel(application: Application) : BaseViewModel(application) 
      */
     val bookshelfGateway: BookshelfGateway =
         BookshelfRepository(appDb.bookDao, appDb.bookGroupDao)
+
+    /** 分组子域的数据入口 */
+    val groupGateway: BookGroupGateway =
+        BookGroupRepository(appDb, appDb.bookGroupDao, appDb.bookDao)
+
+    /**
+     * 分组列表为空时把默认分组（「全部」）置为可见。
+     *
+     * 原先在 Fragment 的 `upGroup` 里直接写库——那是从观察结果反向触发数据库写入，
+     * 属于数据层自愈，放这里而不是 Fragment。
+     */
+    fun ensureDefaultGroupVisible() {
+        execute {
+            groupGateway.ensureDefaultGroupVisible()
+        }
+    }
 
     /** 添加书籍进度LiveData，-1表示完成 */
     val addBookProgressLiveData = MutableLiveData(-1)

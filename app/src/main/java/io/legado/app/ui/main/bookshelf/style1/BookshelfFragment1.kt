@@ -232,7 +232,8 @@ class BookshelfFragment1() :
     @Synchronized
     override fun upGroup(data: List<BookGroup>) {
         if (data.isEmpty()) {
-            appDb.bookGroupDao.enableGroup(BookGroup.IdAll)
+            // 分组列表为空说明「全部」被隐藏了，交给数据层自愈；原先这里是直写 DB
+            viewModel.ensureDefaultGroupVisible()
         } else {
             if (data != bookGroups) {
                 bookGroups.clear()

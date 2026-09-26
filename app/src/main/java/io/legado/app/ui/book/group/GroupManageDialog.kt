@@ -16,7 +16,6 @@ import io.legado.app.base.BaseDialogFragment
 import io.legado.app.base.adapter.ItemViewHolder
 import io.legado.app.base.adapter.RecyclerAdapter
 import io.legado.app.constant.AppLog
-import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.databinding.DialogRecyclerViewBinding
 import io.legado.app.databinding.ItemBookGroupManageBinding
@@ -94,10 +93,14 @@ class GroupManageDialog :
     override fun onMenuItemClick(item: MenuItem?): Boolean {
         when (item?.itemId) {
             R.id.menu_add -> {
-                if (appDb.bookGroupDao.canAddGroup) {
-                    showDialogFragment(GroupEditDialog())
-                } else {
-                    toastOnUi("分组已达上限(64个)")
+                // 上限查询是同步 DB 调用，原先直接写在点击回调里（主线程）；
+                // 改走 ViewModel 的 IO 上下文，回调落在主线程后照常弹窗
+                viewModel.canAddGroup {
+                    if (it) {
+                        showDialogFragment(GroupEditDialog())
+                    } else {
+                        toastOnUi("分组已达上限(64个)")
+                    }
                 }
             }
         }
