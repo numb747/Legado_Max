@@ -70,7 +70,8 @@ import java.net.SocketTimeoutException
  * 在线朗读
  */
 @SuppressLint("UnsafeOptInUsageError")
-class HttpReadAloudService : BaseReadAloudService(),
+class HttpReadAloudService :
+    BaseReadAloudService(),
     Player.Listener {
     private val exoPlayer: ExoPlayer by lazy {
         ExoPlayer.Builder(this).build()
@@ -82,7 +83,7 @@ class HttpReadAloudService : BaseReadAloudService(),
         SimpleCache(
             File(cacheDir, "httpTTS_cache"),
             LeastRecentlyUsedCacheEvictor(128 * 1024 * 1024),
-            StandaloneDatabaseProvider(appCtx)
+            StandaloneDatabaseProvider(appCtx),
         )
     }
     private val cacheDataSinkFactory by lazy {
@@ -262,7 +263,7 @@ class HttpReadAloudService : BaseReadAloudService(),
 
     private suspend fun preDownloadAudiosStream(
         httpTts: HttpTTS,
-        downloaderChannel: Channel<Downloader>
+        downloaderChannel: Channel<Downloader>,
     ) {
         val textChapter = getPreparedNextTextChapter() ?: return
         val contentList = textChapter.getNeedReadAloud(0, readAloudByPage, 0, 1)
@@ -282,7 +283,7 @@ class HttpReadAloudService : BaseReadAloudService(),
 
     private fun createDataSourceFactory(
         httpTts: HttpTTS,
-        speakText: String
+        speakText: String,
     ): CacheDataSource.Factory {
         // ExoPlayer 的 DataSource.Factory#createDataSource 是同步契约，没有 suspend 变体，
         // 所以这里必须在同步闭包里拿到 getSpeakStream 的结果。做法是提前并发预取，
@@ -309,7 +310,8 @@ class HttpReadAloudService : BaseReadAloudService(),
                         when (it) {
                             is InterruptedException,
                             is CancellationException,
-                            is TimeoutCancellationException -> Unit
+                            is TimeoutCancellationException,
+                            -> Unit
 
                             else -> pauseReadAloud()
                         }
@@ -331,16 +333,14 @@ class HttpReadAloudService : BaseReadAloudService(),
             .createDownloader(request)
     }
 
-    private fun createMediaSource(factory: DataSource.Factory, fileName: String): MediaSource {
-        return DefaultMediaSourceFactory(this)
-            .setDataSourceFactory(factory)
-            .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
-            .createMediaSource(MediaItem.fromUri(fileName))
-    }
+    private fun createMediaSource(factory: DataSource.Factory, fileName: String): MediaSource = DefaultMediaSourceFactory(this)
+        .setDataSourceFactory(factory)
+        .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+        .createMediaSource(MediaItem.fromUri(fileName))
 
     private suspend fun getSpeakStream(
         httpTts: HttpTTS,
-        speakText: String
+        speakText: String,
     ): InputStream? {
         while (true) {
             try {
@@ -350,7 +350,7 @@ class HttpReadAloudService : BaseReadAloudService(),
                     speakSpeed = speechRate,
                     source = httpTts,
                     readTimeout = 300 * 1000L,
-                    coroutineContext = currentCoroutineContext()
+                    coroutineContext = currentCoroutineContext(),
                 )
                 val checkJs = httpTts.loginCheckJs
                 val response = kotlin.runCatching {
@@ -387,7 +387,7 @@ class HttpReadAloudService : BaseReadAloudService(),
                     } else if (ct?.isNotBlank() == true) {
                         if (!contentType.matches(ct.toRegex())) {
                             throw NoStackTraceException(
-                                "TTS服务器返回错误：" + response.body.string()
+                                "TTS服务器返回错误：" + response.body.string(),
                             )
                         }
                     }
@@ -435,27 +435,19 @@ class HttpReadAloudService : BaseReadAloudService(),
         return null
     }
 
-    private fun md5SpeakFileName(content: String, textChapter: TextChapter? = this.textChapter): String {
-        return MD5Utils.md5Encode16(textChapter?.title ?: "") + "_" +
-                MD5Utils.md5Encode16("${ReadAloud.httpTTS?.url}-|-$speechRate-|-$content")
-    }
+    private fun md5SpeakFileName(content: String, textChapter: TextChapter? = this.textChapter): String = MD5Utils.md5Encode16(textChapter?.title ?: "") + "_" +
+        MD5Utils.md5Encode16("${ReadAloud.httpTTS?.url}-|-$speechRate-|-$content")
 
     private fun createSilentSound(fileName: String) {
         val file = createSpeakFile(fileName)
         file.writeBytes(resources.openRawResource(R.raw.silent_sound).readBytes())
     }
 
-    private fun hasSpeakFile(name: String): Boolean {
-        return FileUtils.exist("${ttsFolderPath}$name.mp3")
-    }
+    private fun hasSpeakFile(name: String): Boolean = FileUtils.exist("${ttsFolderPath}$name.mp3")
 
-    private fun getSpeakFileAsMd5(name: String): File {
-        return File("${ttsFolderPath}$name.mp3")
-    }
+    private fun getSpeakFileAsMd5(name: String): File = File("${ttsFolderPath}$name.mp3")
 
-    private fun createSpeakFile(name: String): File {
-        return FileUtils.createFileIfNotExist("${ttsFolderPath}$name.mp3")
-    }
+    private fun createSpeakFile(name: String): File = FileUtils.createFileIfNotExist("${ttsFolderPath}$name.mp3")
 
     private fun createSpeakFile(name: String, inputStream: InputStream) {
         FileUtils.createFileIfNotExist("${ttsFolderPath}$name.mp3").outputStream().use { out ->
@@ -472,15 +464,16 @@ class HttpReadAloudService : BaseReadAloudService(),
         val titleMd5 = MD5Utils.md5Encode16(textChapter?.title ?: "")
         FileUtils.listDirsAndFiles(ttsFolderPath)?.forEach {
             val isSilentSound = it.length() == 2160L
-            if ((!it.name.startsWith(titleMd5)
-                        && System.currentTimeMillis() - it.lastModified() > 600000)
-                || isSilentSound
+            if ((
+                    !it.name.startsWith(titleMd5) &&
+                        System.currentTimeMillis() - it.lastModified() > 600000
+                    ) ||
+                isSilentSound
             ) {
                 FileUtils.delete(it.absolutePath)
             }
         }
     }
-
 
     override fun pauseReadAloud(abandonFocus: Boolean) {
         super.pauseReadAloud(abandonFocus)
@@ -517,8 +510,8 @@ class HttpReadAloudService : BaseReadAloudService(),
             val sleep = exoPlayer.duration / speakTextLength
             val start = speakTextLength * exoPlayer.currentPosition / exoPlayer.duration
             for (i in start..contentList[nowSpeak].length) {
-                if (pageIndex + 1 < textChapter.pageSize
-                    && readAloudNumber + i > textChapter.getReadLength(pageIndex + 1)
+                if (pageIndex + 1 < textChapter.pageSize &&
+                    readAloudNumber + i > textChapter.getReadLength(pageIndex + 1)
                 ) {
                     pageIndex++
                     ReadBook.moveToNextPage()
@@ -621,16 +614,11 @@ class HttpReadAloudService : BaseReadAloudService(),
         File(filePath).delete()
     }
 
-    override fun aloudServicePendingIntent(actionStr: String): PendingIntent? {
-        return servicePendingIntent<HttpReadAloudService>(actionStr)
-    }
+    override fun aloudServicePendingIntent(actionStr: String): PendingIntent? = servicePendingIntent<HttpReadAloudService>(actionStr)
 
     class CustomLoadErrorHandlingPolicy : DefaultLoadErrorHandlingPolicy(0) {
-        override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-            return C.TIME_UNSET
-        }
+        override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long = C.TIME_UNSET
     }
-
 }
 
 /** 同步闭包内等待 TTS 取流的最长时间，超时回落到静音流而非挂住 ExoPlayer 加载线程 */

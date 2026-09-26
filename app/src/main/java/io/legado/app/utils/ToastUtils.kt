@@ -70,7 +70,7 @@ private fun Toast?.releaseWhenDismissed(onDismiss: (Toast?) -> Unit) {
 private fun Context.showCustomToast(
     message: CharSequence?,
     duration: Int,
-    afterShow: () -> Unit
+    afterShow: () -> Unit,
 ) {
     runOnUI {
         kotlin.runCatching {
@@ -126,7 +126,7 @@ fun Context.toastOnUiLegacy(message: CharSequence) {
                 if (toastLegacy === dismissed) toastLegacy = null
             }
             toastLegacy?.show()
-            
+
             // 记录Toast到调试日志
             recordToast(message, Toast.LENGTH_SHORT)
         }
@@ -154,7 +154,7 @@ fun Context.longToastOnUiLegacy(message: CharSequence) {
                 if (toastLegacy === dismissed) toastLegacy = null
             }
             toastLegacy?.show()
-            
+
             // 记录Toast到调试日志
             recordToast(message, Toast.LENGTH_LONG)
         }
@@ -174,18 +174,18 @@ fun Fragment.longToast(message: CharSequence) = requireContext().longToastOnUi(m
  */
 private fun recordToast(message: CharSequence?, duration: Int, context: ToastContext = ToastContext()) {
     if (message.isNullOrBlank()) return
-    
+
     val durationText = if (duration == Toast.LENGTH_LONG) "长" else "短"
-    
+
     val activityName = context.activityName ?: LifecycleHelp.getCurrentActivityName()
     val mergedContext = ToastContext(
         activityName = activityName,
         sourceName = context.sourceName,
         sourceType = context.sourceType,
         ruleType = context.ruleType,
-        ruleLine = context.ruleLine
+        ruleLine = context.ruleLine,
     )
-    
+
     DebugLogScope.launch(Dispatchers.Default) {
         DebugEventCenter.emit(
             DebugEvent(
@@ -194,8 +194,8 @@ private fun recordToast(message: CharSequence?, duration: Int, context: ToastCon
                 message = "[${durationText}Toast] $message",
                 detail = message.toString(),
                 sourceName = mergedContext.sourceName,
-                tags = mergedContext.toTagsMap()
-            )
+                tags = mergedContext.toTagsMap(),
+            ),
         )
     }
 }

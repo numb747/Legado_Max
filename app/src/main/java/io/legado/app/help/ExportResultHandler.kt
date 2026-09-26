@@ -8,7 +8,6 @@ import io.legado.app.lib.dialogs.alert
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.utils.StringUtils
 import io.legado.app.utils.isAbsUrl
-import io.legado.app.utils.sendToClip
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -21,7 +20,7 @@ object ExportResultHandler {
         activity: AppCompatActivity,
         result: HandleFileContract.Result,
         onCopy: (String) -> Unit,
-        type: String? = null
+        type: String? = null,
     ) {
         result.clipboardJson?.let { json ->
             onCopy(json)
