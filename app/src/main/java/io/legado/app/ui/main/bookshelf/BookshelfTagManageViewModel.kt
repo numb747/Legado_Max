@@ -8,7 +8,10 @@ import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
 import io.legado.app.data.appDb
 import io.legado.app.data.repository.BookGroupRepository
+import io.legado.app.data.repository.BookTagRepository
 import io.legado.app.domain.gateway.BookGroupGateway
+import io.legado.app.domain.gateway.BookTagGateway
+import io.legado.app.domain.gateway.TagTarget
 import io.legado.app.data.dao.BookTagInfo
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.help.book.BookTagHelper
@@ -41,6 +44,10 @@ class BookshelfTagManageViewModel(
     private val groupGateway: BookGroupGateway =
         BookGroupRepository(appDb, appDb.bookGroupDao, appDb.bookDao)
 
+    /** 标签子域的数据入口 */
+    private val tagGateway: BookTagGateway =
+        BookTagRepository(appDb, appDb.bookDao)
+
     private val _uiState = MutableStateFlow(BookshelfTagManageUiState())
     val uiState: StateFlow<BookshelfTagManageUiState> = _uiState.asStateFlow()
 
@@ -62,16 +69,14 @@ class BookshelfTagManageViewModel(
                     .sortedBy { it.order }
                 // 掩码统一从 gateway 取，避免与书架列表页的 fold 各写一份
                 val userGroupMask = groupGateway.userGroupMask()
-                // 分组删除后可能在配置里留下孤儿标签项：这里统一丢弃并写回，
+                // 分组删除后可能在配置里留下孤儿标签项：统一丢弃并写回，
                 // 否则它们只在书籍详情页的可选标签里出现，管理页却无法删除
                 val validGroupIds = groups.mapTo(HashSet()) { it.groupId }
-                val storedTagMap = AppConfig.bookshelfGroupTags
-                val configuredMap =
-                    BookTagManagement.pruneUnknownGroups(storedTagMap, validGroupIds).toMutableMap()
-                var configuredChanged = configuredMap.size != storedTagMap.size
-                val storedHiddenMap = AppConfig.bookshelfHiddenTags
-                val hiddenMap = BookTagManagement.pruneUnknownGroups(storedHiddenMap, validGroupIds)
-                var hiddenChanged = hiddenMap.size != storedHiddenMap.size
+                val pruned = tagGateway.pruneOrphanGroups(validGroupIds)
+                val configuredMap = pruned.configuredTags.toMutableMap()
+                val hiddenMap = pruned.hiddenTags
+                // 循环中发现的新标签是否已写回（与孤儿清理是两次独立的写）
+                var discoveredNewTags = false
                 val result = groups.mapNotNull { group ->
                     val groupBooks = booksInGroup(group, books, userGroupMask)
                     val existingTags = groupBooks
@@ -79,8 +84,10 @@ class BookshelfTagManageViewModel(
                     val configuredTags = configuredMap[group.groupId].orEmpty()
                     val tags = BookTagManagement.mergeTags(configuredTags, existingTags)
                     if (configuredTags != tags) {
+                        // 循环内从书籍中发现了配置里没有的新标签，需要写回；
+                        // 注意这一步在 gateway 的孤儿清理之后，两者是独立的两次写
                         configuredMap[group.groupId] = tags
-                        configuredChanged = true
+                        discoveredNewTags = true
                     }
                     val hiddenTags = hiddenMap[group.groupId].orEmpty()
                     BookshelfTagGroupUi(
@@ -100,11 +107,9 @@ class BookshelfTagManageViewModel(
                         },
                     )
                 }
-                if (configuredChanged) {
+                // 循环内从书籍中发现了配置里没有的标签，写回配置
+                if (discoveredNewTags) {
                     AppConfig.bookshelfGroupTags = configuredMap
-                }
-                if (hiddenChanged) {
-                    AppConfig.bookshelfHiddenTags = hiddenMap
                 }
                 // 智能标签：规则名/说明取决于语言，规则开关取自偏好；命中数量按全库书籍统计
                 val context = getApplication<Application>()
@@ -171,22 +176,17 @@ class BookshelfTagManageViewModel(
     }
 
     fun addTags(groupId: Long, tags: List<String>) {
-        val newTags = BookTagManagement.mergeTags(emptyList(), tags)
-        if (newTags.isEmpty()) return
-        val map = AppConfig.bookshelfGroupTags.toMutableMap()
-        map[groupId] = BookTagManagement.mergeTags(map[groupId].orEmpty(), newTags)
-        AppConfig.bookshelfGroupTags = map
-        postEvent(EventBus.BOOKSHELF_REFRESH, "")
-        loadTags()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { tagGateway.addTags(groupId, tags) }
+            postEvent(EventBus.BOOKSHELF_REFRESH, "")
+            loadTags()
+        }
     }
 
     fun setTagVisible(groupId: Long, tag: String, visible: Boolean) {
-        val map = AppConfig.bookshelfHiddenTags.toMutableMap()
-        val tags = map[groupId].orEmpty().toMutableSet()
-        tags.removeAll { it.equals(tag, ignoreCase = true) }
-        if (!visible) tags.add(tag)
-        if (tags.isEmpty()) map.remove(groupId) else map[groupId] = tags
-        AppConfig.bookshelfHiddenTags = map
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { tagGateway.setTagVisible(groupId, tag, visible) }
+        }
         val groups = _uiState.value.groups.map { group ->
             if (group.groupId != groupId) {
                 group
@@ -243,17 +243,15 @@ class BookshelfTagManageViewModel(
         dismissDialog()
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                appDb.withTransaction {
-                    assignment.books.forEach { book ->
-                        val shouldHaveTag = book.bookUrl in selectedUrls
-                        val write = BookTagManagement.updateTag(
-                            customTag = book.customTag,
-                            tag = assignment.tag,
-                            selected = shouldHaveTag,
-                        ) ?: return@forEach
-                        appDb.bookDao.updateCustomTag(book.bookUrl, write.customTag)
-                    }
-                }
+                // 勾选与取消是两种方向，各自按目标集合批量写
+                val selected = assignment.books
+                    .filter { it.bookUrl in selectedUrls }
+                    .map { TagTarget(it.bookUrl, it.customTag) }
+                val deselected = assignment.books
+                    .filterNot { it.bookUrl in selectedUrls }
+                    .map { TagTarget(it.bookUrl, it.customTag) }
+                tagGateway.updateBooksTags(selected, assignment.tag, selected = true)
+                tagGateway.updateBooksTags(deselected, assignment.tag, selected = false)
             }
             postEvent(EventBus.BOOKSHELF_REFRESH, "")
             loadTags()
@@ -264,26 +262,7 @@ class BookshelfTagManageViewModel(
         dismissDialog()
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                appDb.withTransaction {
-                    books.forEach { book ->
-                        val write = BookTagManagement.updateTag(
-                            customTag = book.customTag,
-                            tag = tag,
-                            selected = false,
-                        ) ?: return@forEach
-                        appDb.bookDao.updateCustomTag(book.bookUrl, write.customTag)
-                    }
-                }
-                val hiddenMap = AppConfig.bookshelfHiddenTags.toMutableMap()
-                hiddenMap[groupId] = hiddenMap[groupId].orEmpty()
-                    .filterNot { it.equals(tag, ignoreCase = true) }
-                    .toSet()
-                if (hiddenMap[groupId].isNullOrEmpty()) hiddenMap.remove(groupId)
-                AppConfig.bookshelfHiddenTags = hiddenMap
-                val tagMap = AppConfig.bookshelfGroupTags.toMutableMap()
-                tagMap[groupId] = tagMap[groupId].orEmpty()
-                    .filterNot { it.equals(tag, ignoreCase = true) }
-                AppConfig.bookshelfGroupTags = tagMap
+                tagGateway.deleteTag(groupId, tag, books.map { TagTarget(it.bookUrl, it.customTag) })
             }
             postEvent(EventBus.BOOKSHELF_REFRESH, "")
             loadTags()
@@ -301,29 +280,7 @@ class BookshelfTagManageViewModel(
         dismissDialog()
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                appDb.withTransaction {
-                    appDb.bookDao.allTagInfos.forEach { book ->
-                        if (!BookTagHelper.has(book.customTag, oldTag)) return@forEach
-                        val tags = BookTagHelper.parse(book.customTag).toMutableList()
-                        val index = tags.indexOfFirst { it.equals(oldTag, ignoreCase = true) }
-                        if (index < 0) return@forEach
-                        tags[index] = newTag
-                        // 新名与已有标签冲突时去重，保证一本书里只留一个
-                        val deduped = tags.distinctBy { it.lowercase(java.util.Locale.ROOT) }
-                        appDb.bookDao.updateCustomTag(book.bookUrl, BookTagHelper.join(deduped))
-                    }
-                }
-                // 所有分组的标签配置与隐藏标签同样改名，避免别处残留同名旧标签
-                AppConfig.bookshelfGroupTags = BookTagManagement.renameInGroups(
-                    AppConfig.bookshelfGroupTags,
-                    oldTag,
-                    newTag,
-                )
-                AppConfig.bookshelfHiddenTags = BookTagManagement.renameInHiddenGroups(
-                    AppConfig.bookshelfHiddenTags,
-                    oldTag,
-                    newTag,
-                )
+                tagGateway.renameTag(oldTag, newTag)
             }
             postEvent(EventBus.BOOKSHELF_REFRESH, "")
             loadTags()
@@ -334,14 +291,9 @@ class BookshelfTagManageViewModel(
      * 保存标签排序结果到配置。
      */
     fun reorderTags(groupId: Long, newOrder: List<String>) {
-        val tagMap = AppConfig.bookshelfGroupTags.toMutableMap()
-        val currentTags = tagMap[groupId].orEmpty()
-        // 保留 mergeTags 时从书籍中自动发现的、不在 newOrder 中的标签（追加到末尾）
-        val remaining = currentTags.filterNot { tag ->
-            newOrder.any { it.equals(tag, ignoreCase = true) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { tagGateway.reorderTags(groupId, newOrder) }
         }
-        tagMap[groupId] = newOrder + remaining
-        AppConfig.bookshelfGroupTags = tagMap
         // 乐观更新 UI 状态
         val groups = _uiState.value.groups.map { group ->
             if (group.groupId != groupId) {

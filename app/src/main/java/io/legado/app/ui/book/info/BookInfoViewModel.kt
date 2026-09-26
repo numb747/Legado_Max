@@ -15,7 +15,9 @@ import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
 import io.legado.app.data.appDb
 import io.legado.app.data.repository.BookGroupRepository
+import io.legado.app.data.repository.BookTagRepository
 import io.legado.app.domain.gateway.BookGroupGateway
+import io.legado.app.domain.gateway.BookTagGateway
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
@@ -66,6 +68,10 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
     /** 分组子域的数据入口。与其余 ViewModel 一致：没有铺 Hilt，按需构造并注入 DAO */
     private val groupGateway: BookGroupGateway =
         BookGroupRepository(appDb, appDb.bookGroupDao, appDb.bookDao)
+
+    /** 标签子域的数据入口 */
+    private val tagGateway: BookTagGateway =
+        BookTagRepository(appDb, appDb.bookDao)
 
     val bookData = MutableLiveData<Book>()
     val chapterListData = MutableLiveData<List<BookChapter>>()
@@ -628,17 +634,10 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
                 .map { it.groupId }
                 .filter { it > 0 && book.group and it > 0L }
             if (bookGroups.isEmpty()) return@execute
-            val configMap = AppConfig.bookshelfGroupTags.toMutableMap()
-            var changed = false
+            // 逐个分组把标签并进配置；addTags 内部已做合并去重，这里是多次
+            // 「读-改-写回」，与改造前的单次全量合并结果一致（各分组互不影响）
             bookGroups.forEach { groupId ->
-                val merged = BookTagManagement.mergeTags(configMap[groupId].orEmpty(), tags)
-                if (merged != configMap[groupId]) {
-                    configMap[groupId] = merged
-                    changed = true
-                }
-            }
-            if (changed) {
-                AppConfig.bookshelfGroupTags = configMap
+                tagGateway.addTags(groupId, tags)
             }
         }
     }

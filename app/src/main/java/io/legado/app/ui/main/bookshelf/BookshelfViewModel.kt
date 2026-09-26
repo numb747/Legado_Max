@@ -11,8 +11,10 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.data.repository.BookGroupRepository
+import io.legado.app.data.repository.BookTagRepository
 import io.legado.app.data.repository.BookshelfRepository
 import io.legado.app.domain.gateway.BookGroupGateway
+import io.legado.app.domain.gateway.BookTagGateway
 import io.legado.app.domain.gateway.BookshelfGateway
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.config.AppConfig
@@ -54,6 +56,10 @@ class BookshelfViewModel(application: Application) : BaseViewModel(application) 
     /** 分组子域的数据入口 */
     val groupGateway: BookGroupGateway =
         BookGroupRepository(appDb, appDb.bookGroupDao, appDb.bookDao)
+
+    /** 标签子域的数据入口 */
+    val tagGateway: BookTagGateway =
+        BookTagRepository(appDb, appDb.bookDao)
 
     /**
      * 分组列表为空时把默认分组（「全部」）置为可见。

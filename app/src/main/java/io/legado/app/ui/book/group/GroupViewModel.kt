@@ -6,10 +6,11 @@ import io.legado.app.constant.EventBus
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.data.repository.BookGroupRepository
+import io.legado.app.data.repository.BookTagRepository
 import io.legado.app.data.repository.BookshelfRepository
 import io.legado.app.domain.gateway.BookGroupGateway
+import io.legado.app.domain.gateway.BookTagGateway
 import io.legado.app.domain.gateway.BookshelfGateway
-import io.legado.app.help.config.AppConfig
 import io.legado.app.utils.postEvent
 
 class GroupViewModel(application: Application) : BaseViewModel(application) {
@@ -23,6 +24,10 @@ class GroupViewModel(application: Application) : BaseViewModel(application) {
     /** 分组读写路径的数据入口 */
     val groupGateway: BookGroupGateway =
         BookGroupRepository(appDb, appDb.bookGroupDao, appDb.bookDao)
+
+    /** 标签子域的数据入口 */
+    private val tagGateway: BookTagGateway =
+        BookTagRepository(appDb, appDb.bookDao)
 
     /** 分组数是否还能新增（上限 64） */
     fun canAddGroup(onResult: (Boolean) -> Unit) {
@@ -61,14 +66,7 @@ class GroupViewModel(application: Application) : BaseViewModel(application) {
             groupGateway.deleteGroup(bookGroup)
             // 一并清理该分组的标签配置：否则会留下"管理标签页删不掉、却仍在书籍详情页可选标签里
             // 出现"的孤儿标签（分组已不存在，管理页不会再列出它）
-            val tagMap = AppConfig.bookshelfGroupTags.toMutableMap()
-            if (tagMap.remove(bookGroup.groupId) != null) {
-                AppConfig.bookshelfGroupTags = tagMap
-            }
-            val hiddenMap = AppConfig.bookshelfHiddenTags.toMutableMap()
-            if (hiddenMap.remove(bookGroup.groupId) != null) {
-                AppConfig.bookshelfHiddenTags = hiddenMap
-            }
+            tagGateway.dropGroupConfig(bookGroup.groupId)
         }.onFinally {
             postEvent(EventBus.BOOKSHELF_REFRESH, "")
             finally()

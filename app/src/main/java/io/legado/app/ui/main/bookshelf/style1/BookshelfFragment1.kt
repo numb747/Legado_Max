@@ -330,8 +330,8 @@ class BookshelfFragment1() :
         viewLifecycleOwner.lifecycleScope.launch {
             val allText = getString(R.string.bookshelf_tag_all)
             val (tags, tagCounts) = withContext(Dispatchers.IO) {
-                val configured = AppConfig.bookshelfGroupTags[currentGroupId].orEmpty()
-                val hidden = AppConfig.bookshelfHiddenTags[currentGroupId].orEmpty()
+                val configured = viewModel.tagGateway.configuredTags(currentGroupId)
+                val hidden = viewModel.tagGateway.hiddenTags(currentGroupId)
                 val allBooks = appDb.bookDao.allTagInfos
                 val groupBooks = filterBooksByGroup(allBooks, currentGroupId) {
                     viewModel.groupGateway.userGroupMask()

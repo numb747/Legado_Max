@@ -13,11 +13,12 @@ import io.legado.app.base.BaseDialogFragment
 import io.legado.app.base.BaseViewModel
 import io.legado.app.data.appDb
 import io.legado.app.data.repository.BookGroupRepository
+import io.legado.app.data.repository.BookTagRepository
 import io.legado.app.domain.gateway.BookGroupGateway
+import io.legado.app.domain.gateway.BookTagGateway
 import io.legado.app.databinding.DialogBookTagEditBinding
 import io.legado.app.help.book.BookTagHelper
 import io.legado.app.help.book.BookTagManagement
-import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.utils.setLayout
@@ -116,6 +117,10 @@ class BookTagSelectDialog() : BaseDialogFragment(R.layout.dialog_book_tag_edit, 
         private val groupGateway: BookGroupGateway =
             BookGroupRepository(appDb, appDb.bookGroupDao, appDb.bookDao)
 
+        /** 标签子域的数据入口 */
+        private val tagGateway: BookTagGateway =
+            BookTagRepository(appDb, appDb.bookDao)
+
         var customTag: String? = null
         var reusableTags: List<String> = emptyList()
         private var inited = false
@@ -132,10 +137,7 @@ class BookTagSelectDialog() : BaseDialogFragment(R.layout.dialog_book_tag_edit, 
                 // 分组被删除后遗留的孤儿配置必须过滤：那些标签在管理页无法删除（分组已不在列表），
                 // 却会一直出现在这里的可选标签中
                 val validGroupIds = groupGateway.allGroups().mapTo(HashSet()) { it.groupId }
-                val configuredTags = BookTagManagement
-                    .pruneUnknownGroups(AppConfig.bookshelfGroupTags, validGroupIds)
-                    .values
-                    .flatten()
+                val configuredTags = tagGateway.reusableTagsOf(validGroupIds)
                 val bookTags = appDb.bookDao.allTagInfos.flatMap { BookTagHelper.parse(it.customTag) }
                 reusableTags = BookTagManagement.mergeTags(configuredTags, bookTags)
             }.onFinally {
