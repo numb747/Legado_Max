@@ -447,6 +447,31 @@ interface BookDao {
 
     @Query("delete from books where bookUrl in (:bookUrls)")
     fun deleteByUrls(bookUrls: List<String>)
+
+    /**
+     * 批量落库顺序号。
+     *
+     * 一条 `@Update`/`CASE WHEN` 无法表达「每行不同值」，所以只能逐条更新；
+     * 用 `@Transaction` 包住，N 条语句只做一次提交。
+     */
+    @Transaction
+    fun updateOrders(orders: List<Pair<String, Int>>) {
+        orders.forEach { (bookUrl, order) -> updateOrder(bookUrl, order) }
+    }
+
+    /**
+     * 批量设置「可更新」状态。
+     *
+     * 标为不可更新时同时清掉「更新失败」类型位——沿用既有语义：
+     * 标记为不可更新的书不再算更新失败。
+     */
+    @Transaction
+    fun setCanUpdateWithTypeClear(bookUrls: List<String>, canUpdate: Boolean) {
+        setCanUpdateByUrls(bookUrls, canUpdate)
+        if (!canUpdate) {
+            removeTypeByUrls(bookUrls, BookType.updateError)
+        }
+    }
 }
 
 /**

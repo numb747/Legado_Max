@@ -1,7 +1,5 @@
 package io.legado.app.data.repository
 
-import androidx.room.withTransaction
-import io.legado.app.constant.BookType
 import io.legado.app.data.AppDatabase
 import io.legado.app.data.dao.BookDao
 import io.legado.app.data.dao.BookGroupDao
@@ -41,43 +39,47 @@ class BookshelfRepository(
     }
 
     override suspend fun loadBooks(bookUrls: List<String>): List<Book> =
-        if (bookUrls.isEmpty()) emptyList() else bookDao.getByUrls(bookUrls)
+        bookUrls.chunked(BATCH_SIZE).flatMap { bookDao.getByUrls(it) }
 
     override suspend fun setGroup(bookUrls: List<String>, groupId: Long) {
-        if (bookUrls.isNotEmpty()) bookDao.setGroupByUrls(bookUrls, groupId)
+        bookUrls.chunked(BATCH_SIZE).forEach { bookDao.setGroupByUrls(it, groupId) }
     }
 
     override suspend fun addToGroup(bookUrls: List<String>, groupId: Long) {
-        if (bookUrls.isNotEmpty()) bookDao.addGroupByUrls(bookUrls, groupId)
+        bookUrls.chunked(BATCH_SIZE).forEach { bookDao.addGroupByUrls(it, groupId) }
     }
 
     override suspend fun removeFromGroup(bookUrls: List<String>, groupId: Long) {
-        if (bookUrls.isNotEmpty()) bookDao.removeGroupByUrls(bookUrls, groupId)
+        bookUrls.chunked(BATCH_SIZE).forEach { bookDao.removeGroupByUrls(it, groupId) }
     }
 
     override suspend fun updateOrders(orders: List<Pair<String, Int>>) {
         if (orders.isEmpty()) return
-        db.withTransaction {
-            orders.forEach { (bookUrl, order) -> bookDao.updateOrder(bookUrl, order) }
-        }
+        // 事务在 DAO 层（@Transaction），Repository 不手动拼
+        bookDao.updateOrders(orders)
     }
 
     override suspend fun setCanUpdate(bookUrls: List<String>, canUpdate: Boolean) {
-        if (bookUrls.isEmpty()) return
-        db.withTransaction {
-            bookDao.setCanUpdateByUrls(bookUrls, canUpdate)
-            if (!canUpdate) {
-                // 标记为不可更新的书不再算「更新失败」，清掉该类型位
-                bookDao.removeTypeByUrls(bookUrls, BookType.updateError)
-            }
-        }
+        bookUrls.chunked(BATCH_SIZE).forEach { bookDao.setCanUpdateWithTypeClear(it, canUpdate) }
     }
 
     override suspend fun deleteBooks(bookUrls: List<String>) {
-        if (bookUrls.isNotEmpty()) bookDao.deleteByUrls(bookUrls)
+        bookUrls.chunked(BATCH_SIZE).forEach { bookDao.deleteByUrls(it) }
     }
 
     override suspend fun bookSourceOf(origin: String): BookSource? = bookSourceDao.getBookSource(origin)
+
+    private companion object {
+        /**
+         * `IN (:bookUrls)` 的分批大小。
+         *
+         * 旧 SQLite（Android 10 及以下）的 SQLITE_MAX_VARIABLE_NUMBER 上限为 999，
+         * 需留余量避免 `too many SQL variables`。改用这些按 url 集合的定向语句后
+         * 才出现这个约束——改造前是 `delete(*books)` 之类的逐行语句，语句数多但没有
+         * 单语句参数上限。取值与 `ReadRecordRepository.DELETE_BATCH_SIZE` 一致。
+         */
+        const val BATCH_SIZE = 500
+    }
 
 }
 

@@ -21,19 +21,23 @@ import kotlinx.coroutines.flow.Flow
  * 回去，而管理页的列表来自 SQL 投影、本就不是完整实体；二是拖拽排序要为每本书回写
  * 全部 25 个字段，只为改一个 `order`。
  *
- * ## 仍引出实体的三个方法
+ * ## 仍引出实体的方法
  *
- * [loadBooks]、[deleteBooks]、[changeSourceBooks] 带着实体
- * （`data.entities.Book`），是对 `repository-rules.md` §3.1「Entity 不能出 `data/`」
- * 的**已知例外**，登记在此：
+ * [loadBooks]、[deleteBooks]、[bookSourceOf] 带着实体（`data.entities.Book` /
+ * `BookSource`），是对 `repository-rules.md` §3.1「Entity 不能出 `data/`」的
+ * **已知例外**，登记在此：
  *
- * - **换源**依赖 `WebBook` 的搜索/取目录与 `Book.migrateTo`——后者是实体上的
- *   Active Record 方法，要迁移得先把它从 Entity 剥下来，属独立工作。
+ * - **换源**（`BookshelfManageViewModel.changeSource`）依赖 `WebBook` 的搜索/取目录
+ *   与 `Book.migrateTo`——后者是实体上的 Active Record 方法，要迁移得先把它从
+ *   Entity 剥下来，属独立工作。
  * - **删除**要按书是否本地分别回调 `LocalBook.deleteBook` / `SourceCallBack`，
  *   两者都吃完整实体（用到 `coverUrl`、`bookUrl` 等若干非展示字段）。
  * - **清缓存**走 `BookHelp.clearCache(book)`，同样基于实体。
  *
- * 这三个方法的实体**只允许在这三条链路上传递**，不得用于列表展示。等 `migrateTo`
+ * [bookSourceOf] 是为删除链路取书源实体的配套方法（`SourceCallBack` 需要
+ * `BookSource`）；它随删除链路一起退役。
+ *
+ * 这些方法的实体**只允许在上述链路上传递**，不得用于列表展示。等 `migrateTo`
  * 被淘汰、删除与清缓存改为只传 id 之后，它们应当一并去掉。
  */
 interface BookshelfGateway {
