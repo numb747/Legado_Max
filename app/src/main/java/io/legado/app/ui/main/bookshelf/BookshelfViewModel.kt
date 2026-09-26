@@ -67,15 +67,6 @@ class BookshelfViewModel(application: Application) : BaseViewModel(application) 
         }
     }
 
-    /**
-     * 全部用户分组的位掩码并集，供标签栏过滤「不属于任何用户分组」的书。
-     *
-     * 只在调用协程内使用（调用点已在 `Dispatchers.IO` 上下文里），所以是 suspend 的
-     * 直连调用，不走 `execute` 链——`execute` 会把结果抛回主线程，而调用方要的是
-     * 一个同步可用在过滤器里的值。
-     */
-    suspend fun userGroupMask(): Long = groupGateway.userGroupMask()
-
     /** 添加书籍进度LiveData，-1表示完成 */
     val addBookProgressLiveData = MutableLiveData(-1)
 

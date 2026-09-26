@@ -76,7 +76,7 @@ class GroupManageDialog :
 
     private fun initData() {
         lifecycleScope.launch {
-            viewModel.bookshelfGateway.observeAllGroups().catch {
+            viewModel.groupGateway.observeAllGroups().catch {
                 AppLog.put("书籍分组管理界面获取分组数据失败\n${it.localizedMessage}", it)
             }.flowOn(IO).conflate().collect {
                 adapter.setItems(it)

@@ -1,7 +1,6 @@
 package io.legado.app.domain.gateway
 
 import io.legado.app.data.entities.Book
-import io.legado.app.data.entities.BookGroup
 import io.legado.app.domain.model.BookShelfItem
 import io.legado.app.domain.model.BookShelfSort
 import kotlinx.coroutines.flow.Flow
@@ -13,20 +12,25 @@ import kotlinx.coroutines.flow.Flow
  * 标签写入）尚未收敛，仍由各 ViewModel 直连 DAO；按 `repository-rules.md` 的
  * 「谁动谁改」，等对应功能被改动时再逐个迁进来，不做大爆炸重构。
  *
- * ## 关于直接暴露 `BookGroup`
+ * 分组本身的观察与增删改不在本接口，见 [BookGroupGateway]。原先
+ * `observeAllGroups` / `observeSelectableGroups` 在两个 gateway 上各有一份逐字
+ * 相同的委托实现，那属于「一个数据源、两个出口」，已合并到 [BookGroupGateway]：
+ * 分组读写的变更理由与「书架里的书」不同，不该因为调用方懒得分一个 gateway 就重复。
  *
- * [observeAllGroups] / [observeSelectableGroups] 返回 `data.entities.BookGroup` 实体，
- * 没有另造领域模型。这是**batch 1 的遗留**：`BookGroup` 在 UI 层有 17 个使用点
- * （含 `GroupEditDialog` 经 Bundle 传 `Parcelable`、`CoverImageView.load(group)`、
- * `AppConfig` 依赖它的 `getRealBookSort`），迁移面显著大于书架列表，已排入后续批次。
- * 书架列表侧（[observeShelfByGroup]）已改为返回领域模型 [BookShelfItem]。
+ * ## 关于 [observeBooksByGroup] 返回 `Book`
+ *
+ * 这是本接口唯一引出实体（`data.entities.Book`）的方法，与 `repository-rules.md`
+ * §3.1「Entity 不能出 `data/`」冲突，属于**已知待办**：书架管理页需要可编辑的完整
+ * 实体来做多选改分组/换源，收敛它要连带把写路径（`appDb.bookDao.update` 等）一起
+ * 迁进 gateway，是独立一批的工作量。在写路径收敛前，这里保持实体返回是刻意选择——
+ * 现在补一个领域模型只会让「读出来的模型」和「写回去的实体」并行两套。
  */
 interface BookshelfGateway {
 
     /**
      * 观察某个分组下的书架列表。
      *
-     * [sort] 由调用方按分组配置换算（见 `BookShelfSort.of`）——排序方式属于用户偏好
+     * [sort] 由调用方按分组配置换算（见 `BookShelfSort.fromGroupSort`）——排序方式属于用户偏好
      * （存在 `AppConfig`），数据层不读偏好。
      */
     fun observeShelfByGroup(groupId: Long, sort: BookShelfSort): Flow<List<BookShelfItem>>
@@ -39,9 +43,4 @@ interface BookshelfGateway {
      */
     fun observeBooksByGroup(groupId: Long): Flow<List<Book>>
 
-    /** 观察全部分组（含隐藏的），按 order 升序 */
-    fun observeAllGroups(): Flow<List<BookGroup>>
-
-    /** 观察可用于下拉选择的分组 */
-    fun observeSelectableGroups(): Flow<List<BookGroup>>
 }

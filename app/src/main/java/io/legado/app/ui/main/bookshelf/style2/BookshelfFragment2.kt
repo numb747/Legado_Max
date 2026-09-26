@@ -416,7 +416,7 @@ class BookshelfFragment2() :
                 val hidden = AppConfig.bookshelfHiddenTags[currentGroupId].orEmpty()
                 val allBooks = appDb.bookDao.allTagInfos
                 val groupBooks = filterBooksByGroup(allBooks, currentGroupId) {
-                    viewModel.userGroupMask()
+                    viewModel.groupGateway.userGroupMask()
                 }
                 // 每本书的标签只解析一次，后续合并标签与统计数量复用
                 val parsedTags = groupBooks.map { BookTagHelper.parseSet(it.customTag) }

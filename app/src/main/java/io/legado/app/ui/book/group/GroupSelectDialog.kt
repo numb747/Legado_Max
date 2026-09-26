@@ -86,7 +86,7 @@ class GroupSelectDialog() :
 
     private fun initData() {
         lifecycleScope.launch {
-            viewModel.bookshelfGateway.observeSelectableGroups().conflate().collect {
+            viewModel.groupGateway.observeSelectableGroups().conflate().collect {
                 adapter.setItems(it)
             }
         }

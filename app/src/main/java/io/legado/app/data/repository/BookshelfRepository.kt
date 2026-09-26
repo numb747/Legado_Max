@@ -36,9 +36,6 @@ class BookshelfRepository(
 
     override fun observeBooksByGroup(groupId: Long): Flow<List<Book>> = bookDao.flowByGroup(groupId)
 
-    override fun observeAllGroups(): Flow<List<BookGroup>> = bookGroupDao.flowAll()
-
-    override fun observeSelectableGroups(): Flow<List<BookGroup>> = bookGroupDao.flowSelect()
 }
 
 /**

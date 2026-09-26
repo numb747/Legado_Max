@@ -187,7 +187,7 @@ class BookshelfManageActivity :
     @SuppressLint("NotifyDataSetChanged")
     private fun initGroupData() {
         lifecycleScope.launch {
-            viewModel.bookshelfGateway.observeAllGroups().catch {
+            viewModel.groupGateway.observeAllGroups().catch {
                 AppLog.put("书架管理界面获取分组数据失败\n${it.localizedMessage}", it)
             }.flowOn(IO).conflate().collect {
                 groupList.clear()
