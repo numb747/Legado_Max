@@ -18,7 +18,6 @@ import io.legado.app.constant.AppLog
 import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
 import io.legado.app.data.AppDatabase
-import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.databinding.FragmentBookshelf2Binding
@@ -414,7 +413,7 @@ class BookshelfFragment2() :
             val (tags, tagCounts) = withContext(Dispatchers.IO) {
                 val configured = viewModel.tagGateway.configuredTags(currentGroupId)
                 val hidden = viewModel.tagGateway.hiddenTags(currentGroupId)
-                val allBooks = appDb.bookDao.allTagInfos
+                val allBooks = viewModel.tagGateway.allTagItems()
                 val groupBooks = filterBooksByGroup(allBooks, currentGroupId) {
                     viewModel.groupGateway.userGroupMask()
                 }
@@ -473,10 +472,10 @@ class BookshelfFragment2() :
      * 默认分组（负数 ID）基于 [BookType] 筛选，用户分组（正数 ID）基于 group 位掩码筛选。
      */
     private suspend fun filterBooksByGroup(
-        books: List<io.legado.app.data.dao.BookTagInfo>,
+        books: List<io.legado.app.domain.model.BookTagItem>,
         currentGroupId: Long,
         userGroupMask: suspend () -> Long,
-    ): List<io.legado.app.data.dao.BookTagInfo> = when (currentGroupId) {
+    ): List<io.legado.app.domain.model.BookTagItem> = when (currentGroupId) {
         BookGroup.IdAll -> books
         BookGroup.IdLocal -> books.filter { it.type and BookType.local > 0 }
         BookGroup.IdAudio -> books.filter { it.type and BookType.audio > 0 }

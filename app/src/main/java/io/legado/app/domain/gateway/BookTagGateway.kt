@@ -1,5 +1,7 @@
 package io.legado.app.domain.gateway
 
+import io.legado.app.domain.model.BookTagItem
+
 /**
  * 书籍标签的数据契约。
  *
@@ -38,6 +40,15 @@ package io.legado.app.domain.gateway
  */
 interface BookTagGateway {
 
+    /**
+     * 全部书籍的标签视图（投影：标签读写 + 分组过滤 + 智能标签判定所需的字段）。
+     *
+     * 返回领域模型 [BookTagItem] 而非 `data.dao.BookTagInfo`——后者是 SQL 投影类型，
+     * 直接交给 UI 会把 `data.dao` 包散到六个界面文件里（`repository-rules.md` §3.1）。
+     * 映射与 `BookshelfRepository` 对 `BookShelfDisplay` 的做法一致，放在 Repository 内。
+     */
+    suspend fun allTagItems(): List<BookTagItem>
+
     /** 某个分组配置的可见标签（按配置顺序） */
     suspend fun configuredTags(groupId: Long): List<String>
 
@@ -53,6 +64,21 @@ interface BookTagGateway {
 
     /** 给分组追加标签（合并去重，保持既有顺序） */
     suspend fun addTags(groupId: Long, tags: List<String>)
+
+    /**
+     * 把一批标签并进多个分组的配置。
+     *
+     * **只做一次读-改-写回**，且全部无变化时不写存储。与逐个调 [addTags] 的区别是
+     * 写入次数：N 个分组逐个调会写 N 次 SharedPreferences，本方法最多 1 次、
+     * 无变化则 0 次。
+     *
+     * 两种调用场景共用这一个方法——书详页「把书籍的标签注册进它所属的各分组」，
+     * 与标签管理页「把遍历书籍时发现的新标签并回各分组」，要做的都是「把某些标签
+     * 并进某些分组」，区别只在入参怎么来。不为此拆两个方法。
+     *
+     * @param mergeByGroup key = groupId，value = 要并进该分组的标签
+     */
+    suspend fun mergeIntoGroups(mergeByGroup: Map<Long, List<String>>)
 
     /**
      * 丢弃某分组的全部标签配置（可见 + 隐藏）。
@@ -108,13 +134,22 @@ interface BookTagGateway {
     suspend fun deleteTag(groupId: Long, tag: String, books: List<TagTarget>)
 
     /**
-     * 给一批书籍批量打/取消某个标签。
+     * 给一批书籍批量打/取消某个标签，**单事务**。
      *
      * 入参用 [TagTarget] 而不是 `data.dao.BookTagInfo`：后者是 SQL 投影类型，
      * 让它出现在 gateway 签名里会把 `data.dao` 包泄漏给 UI 层
      * （`repository-rules.md` §3.1）。只取改写标签所需的两个字段即可。
      */
     suspend fun updateBooksTags(books: List<TagTarget>, tag: String, selected: Boolean)
+
+    /**
+     * 按勾选集合一次性应用标签：在 [selectedUrls] 里的书打上标签，其余取消。
+     *
+     * 存在的理由是**原子性**。若调用方分别调两次 [updateBooksTags]（一次加、一次减），
+     * 会开两个事务，中途崩溃就留下写了一半的批次。[books] 一次划分、
+     * 一次事务落库才是改造前的语义。
+     */
+    suspend fun applyTagSelection(books: List<TagTarget>, selectedUrls: Set<String>, tag: String)
 }
 
 /**

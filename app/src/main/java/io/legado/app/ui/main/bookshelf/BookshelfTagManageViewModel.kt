@@ -12,7 +12,7 @@ import io.legado.app.data.repository.BookTagRepository
 import io.legado.app.domain.gateway.BookGroupGateway
 import io.legado.app.domain.gateway.BookTagGateway
 import io.legado.app.domain.gateway.TagTarget
-import io.legado.app.data.dao.BookTagInfo
+import io.legado.app.domain.model.BookTagItem
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.help.book.BookTagHelper
 import io.legado.app.help.book.BookTagManagement
@@ -63,8 +63,8 @@ class BookshelfTagManageViewModel(
         _uiState.value = _uiState.value.copy(loading = true)
         viewModelScope.launch {
             val data = withContext(Dispatchers.IO) {
-                val books = appDb.bookDao.allTagInfos
-                val groups = appDb.bookGroupDao.all
+                val books = tagGateway.allTagItems()
+                val groups = groupGateway.allGroups()
                     .filter { it.groupId != BookGroup.IdRoot }
                     .sortedBy { it.order }
                 // 掩码统一从 gateway 取，避免与书架列表页的 fold 各写一份
@@ -75,8 +75,8 @@ class BookshelfTagManageViewModel(
                 val pruned = tagGateway.pruneOrphanGroups(validGroupIds)
                 val configuredMap = pruned.configuredTags.toMutableMap()
                 val hiddenMap = pruned.hiddenTags
-                // 循环中发现的新标签是否已写回（与孤儿清理是两次独立的写）
-                var discoveredNewTags = false
+                // 遍历时从书籍中发现、配置里没有的标签，循环结束后交给 gateway 一次写回
+                val discoveredTags = mutableMapOf<Long, List<String>>()
                 val result = groups.mapNotNull { group ->
                     val groupBooks = booksInGroup(group, books, userGroupMask)
                     val existingTags = groupBooks
@@ -84,10 +84,8 @@ class BookshelfTagManageViewModel(
                     val configuredTags = configuredMap[group.groupId].orEmpty()
                     val tags = BookTagManagement.mergeTags(configuredTags, existingTags)
                     if (configuredTags != tags) {
-                        // 循环内从书籍中发现了配置里没有的新标签，需要写回；
-                        // 注意这一步在 gateway 的孤儿清理之后，两者是独立的两次写
-                        configuredMap[group.groupId] = tags
-                        discoveredNewTags = true
+                        // 书籍里有、配置里没有的标签：记下来，循环后统一写回
+                        discoveredTags[group.groupId] = tags
                     }
                     val hiddenTags = hiddenMap[group.groupId].orEmpty()
                     BookshelfTagGroupUi(
@@ -107,9 +105,10 @@ class BookshelfTagManageViewModel(
                         },
                     )
                 }
-                // 循环内从书籍中发现了配置里没有的标签，写回配置
-                if (discoveredNewTags) {
-                    AppConfig.bookshelfGroupTags = configuredMap
+                // 把发现的新标签并回配置。走 gateway 而不是在这里拼
+                // 「读全量 → 改 → 写回全量」——那正是本次要消除的模式
+                if (discoveredTags.isNotEmpty()) {
+                    tagGateway.mergeIntoGroups(discoveredTags)
                 }
                 // 智能标签：规则名/说明取决于语言，规则开关取自偏好；命中数量按全库书籍统计
                 val context = getApplication<Application>()
@@ -243,22 +242,20 @@ class BookshelfTagManageViewModel(
         dismissDialog()
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                // 勾选与取消是两种方向，各自按目标集合批量写
-                val selected = assignment.books
-                    .filter { it.bookUrl in selectedUrls }
-                    .map { TagTarget(it.bookUrl, it.customTag) }
-                val deselected = assignment.books
-                    .filterNot { it.bookUrl in selectedUrls }
-                    .map { TagTarget(it.bookUrl, it.customTag) }
-                tagGateway.updateBooksTags(selected, assignment.tag, selected = true)
-                tagGateway.updateBooksTags(deselected, assignment.tag, selected = false)
+                // 一次划分、一个事务。不能分别调两次 updateBooksTags——
+                // 那会开两个事务，中途崩溃留下写了一半的批次
+                tagGateway.applyTagSelection(
+                    books = assignment.books.map { TagTarget(it.bookUrl, it.customTag) },
+                    selectedUrls = selectedUrls,
+                    tag = assignment.tag,
+                )
             }
             postEvent(EventBus.BOOKSHELF_REFRESH, "")
             loadTags()
         }
     }
 
-    fun executeDeleteTag(groupId: Long, groupName: String, tag: String, books: List<BookTagInfo>) {
+    fun executeDeleteTag(groupId: Long, groupName: String, tag: String, books: List<BookTagItem>) {
         dismissDialog()
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
@@ -315,9 +312,9 @@ class BookshelfTagManageViewModel(
     @Suppress("FunctionName")
     private fun booksInGroup(
         group: BookGroup,
-        books: List<BookTagInfo>,
+        books: List<BookTagItem>,
         userGroupMask: Long,
-    ): List<BookTagInfo> = when (group.groupId) {
+    ): List<BookTagItem> = when (group.groupId) {
         BookGroup.IdAll -> books
         BookGroup.IdLocal -> books.filter { it.type and BookType.local > 0 }
         BookGroup.IdAudio -> books.filter { it.type and BookType.audio > 0 }

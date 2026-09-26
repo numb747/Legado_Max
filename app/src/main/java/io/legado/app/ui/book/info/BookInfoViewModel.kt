@@ -634,11 +634,9 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
                 .map { it.groupId }
                 .filter { it > 0 && book.group and it > 0L }
             if (bookGroups.isEmpty()) return@execute
-            // 逐个分组把标签并进配置；addTags 内部已做合并去重，这里是多次
-            // 「读-改-写回」，与改造前的单次全量合并结果一致（各分组互不影响）
-            bookGroups.forEach { groupId ->
-                tagGateway.addTags(groupId, tags)
-            }
+            // 一次读-改-写回，全部无变化时不写存储（与改造前的门控一致）。
+            // 逐个调 addTags 会写 N 次 SharedPreferences
+            tagGateway.mergeIntoGroups(bookGroups.associateWith { tags })
         }
     }
 

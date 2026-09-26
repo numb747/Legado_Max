@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.legado.app.R
-import io.legado.app.data.dao.BookTagInfo
+import io.legado.app.domain.model.BookTagItem
 import io.legado.app.help.book.BookTagHelper
 import io.legado.app.help.book.BookTagManagement
 
@@ -245,7 +245,7 @@ internal fun BookTagAssignmentDialog(
                 }
             }
             .sortedWith(
-                compareByDescending<BookTagInfo> { it.bookUrl in selectedUrls }
+                compareByDescending<BookTagItem> { it.bookUrl in selectedUrls }
                     .thenBy { it.name.lowercase() },
             )
             .toList()

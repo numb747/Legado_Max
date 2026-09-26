@@ -138,7 +138,7 @@ class BookTagSelectDialog() : BaseDialogFragment(R.layout.dialog_book_tag_edit, 
                 // 却会一直出现在这里的可选标签中
                 val validGroupIds = groupGateway.allGroups().mapTo(HashSet()) { it.groupId }
                 val configuredTags = tagGateway.reusableTagsOf(validGroupIds)
-                val bookTags = appDb.bookDao.allTagInfos.flatMap { BookTagHelper.parse(it.customTag) }
+                val bookTags = tagGateway.allTagItems().flatMap { BookTagHelper.parse(it.customTag) }
                 reusableTags = BookTagManagement.mergeTags(configuredTags, bookTags)
             }.onFinally {
                 onFinally.invoke()

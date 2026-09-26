@@ -3,7 +3,9 @@ package io.legado.app.data.repository
 import androidx.room.withTransaction
 import io.legado.app.data.AppDatabase
 import io.legado.app.data.dao.BookDao
+import io.legado.app.data.dao.BookTagInfo
 import io.legado.app.domain.gateway.BookTagGateway
+import io.legado.app.domain.model.BookTagItem
 import io.legado.app.domain.gateway.PrunedTagConfig
 import io.legado.app.domain.gateway.TagTarget
 import io.legado.app.help.book.BookTagHelper
@@ -42,6 +44,9 @@ class BookTagRepository(
     private val bookDao: BookDao,
 ) : BookTagGateway {
 
+    override suspend fun allTagItems(): List<BookTagItem> =
+        bookDao.allTagInfos.map { it.toBookTagItem() }
+
     override suspend fun configuredTags(groupId: Long): List<String> =
         AppConfig.bookshelfGroupTags[groupId].orEmpty()
 
@@ -55,11 +60,46 @@ class BookTagRepository(
             .flatten()
 
     override suspend fun addTags(groupId: Long, tags: List<String>) {
-        val merged = BookTagManagement.mergeTags(emptyList(), tags)
-        if (merged.isEmpty()) return
+        mergeIntoGroups(mapOf(groupId to tags))
+    }
+
+    override suspend fun mergeIntoGroups(mergeByGroup: Map<Long, List<String>>) {
+        if (mergeByGroup.isEmpty()) return
         val map = AppConfig.bookshelfGroupTags.toMutableMap()
-        map[groupId] = BookTagManagement.mergeTags(map[groupId].orEmpty(), merged)
-        AppConfig.bookshelfGroupTags = map
+        var changed = false
+        mergeByGroup.forEach { (groupId, tags) ->
+            val incoming = BookTagManagement.mergeTags(emptyList(), tags)
+            if (incoming.isEmpty()) return@forEach
+            val merged = BookTagManagement.mergeTags(map[groupId].orEmpty(), incoming)
+            if (merged != map[groupId]) {
+                map[groupId] = merged
+                changed = true
+            }
+        }
+        // 无变化则不写存储——改造前各调用点就是这个门控
+        if (changed) {
+            AppConfig.bookshelfGroupTags = map
+        }
+    }
+
+    override suspend fun applyTagSelection(
+        books: List<TagTarget>,
+        selectedUrls: Set<String>,
+        tag: String,
+    ) {
+        if (books.isEmpty()) return
+        // 一次划分、一个事务：分别调两次 updateBooksTags 会开两个事务，
+        // 中途崩溃会留下写了一半的批次
+        db.withTransaction {
+            books.forEach { book ->
+                val write = BookTagManagement.updateTag(
+                    customTag = book.customTag,
+                    tag = tag,
+                    selected = book.bookUrl in selectedUrls,
+                ) ?: return@forEach
+                bookDao.updateCustomTag(book.bookUrl, write.customTag)
+            }
+        }
     }
 
     override suspend fun dropGroupConfig(groupId: Long) {
@@ -188,6 +228,21 @@ class BookTagRepository(
      * 注意这里读的是 `allTagInfos` 投影——标签改写只需 bookUrl 与 customTag，
      * 不必拉取完整实体。
      */
+    private fun BookTagInfo.toBookTagItem(): BookTagItem = BookTagItem(
+        bookUrl = bookUrl,
+        name = name,
+        author = author,
+        customTag = customTag,
+        type = type,
+        group = group,
+        origin = origin,
+        totalChapterNum = totalChapterNum,
+        durChapterIndex = durChapterIndex,
+        durChapterPos = durChapterPos,
+        lastCheckCount = lastCheckCount,
+        canUpdate = canUpdate,
+    )
+
     private fun replaceInBookTags(
         tag: String,
         transform: (List<String>) -> List<String>?,

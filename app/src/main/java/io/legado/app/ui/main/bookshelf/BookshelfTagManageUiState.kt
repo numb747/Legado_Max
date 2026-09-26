@@ -1,7 +1,7 @@
 package io.legado.app.ui.main.bookshelf
 
 import androidx.compose.runtime.Immutable
-import io.legado.app.data.dao.BookTagInfo
+import io.legado.app.domain.model.BookTagItem
 
 /**
  * 单个标签项的 UI 状态。
@@ -20,7 +20,7 @@ data class BookshelfTagItemUi(
 data class BookshelfTagGroupUi(
     val groupId: Long,
     val groupName: String,
-    val books: List<BookTagInfo>,
+    val books: List<BookTagItem>,
     val tags: List<BookshelfTagItemUi>,
 )
 
@@ -44,7 +44,7 @@ data class BookTagAssignmentUi(
     val groupId: Long,
     val groupName: String,
     val tag: String,
-    val books: List<BookTagInfo>,
+    val books: List<BookTagItem>,
     val initiallySelectedUrls: Set<String>,
 )
 
@@ -58,7 +58,7 @@ sealed interface BookshelfTagDialogState {
         val groupId: Long,
         val groupName: String,
         val tag: String,
-        val books: List<BookTagInfo>,
+        val books: List<BookTagItem>,
     ) : BookshelfTagDialogState
 
     /** 重命名标签：改名对所有分组、所有书籍生效，因此只需旧标签名。 */

@@ -42,7 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.legado.app.R
-import io.legado.app.data.dao.BookTagInfo
+import io.legado.app.domain.model.BookTagItem
 import io.legado.app.help.book.BookTagManagement
 
 /**
@@ -55,7 +55,7 @@ internal data class BookshelfTagManageCallbacks(
     val onTagVisibilityChange: (Long, String, Boolean) -> Unit,
     val onManageBooks: (BookshelfTagGroupUi, String) -> Unit,
     val onRequestDelete: (BookshelfTagGroupUi, String) -> Unit,
-    val onConfirmDelete: (Long, String, String, List<BookTagInfo>) -> Unit,
+    val onConfirmDelete: (Long, String, String, List<BookTagItem>) -> Unit,
     val onDismissDialog: () -> Unit,
     val onSaveAssignment: (BookTagAssignmentUi, Set<String>) -> Unit,
     val onRequestRename: (String) -> Unit,
