@@ -14,6 +14,8 @@ import io.legado.app.constant.AppPattern
 import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
 import io.legado.app.data.appDb
+import io.legado.app.data.repository.BookGroupRepository
+import io.legado.app.domain.gateway.BookGroupGateway
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
@@ -61,6 +63,10 @@ import io.legado.app.domain.model.BookShelfState
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BookInfoViewModel(application: Application) : BaseViewModel(application) {
+    /** 分组子域的数据入口。与其余 ViewModel 一致：没有铺 Hilt，按需构造并注入 DAO */
+    private val groupGateway: BookGroupGateway =
+        BookGroupRepository(appDb, appDb.bookGroupDao, appDb.bookDao)
+
     val bookData = MutableLiveData<Book>()
     val chapterListData = MutableLiveData<List<BookChapter>>()
     val authorOtherWorksData = MutableLiveData<AuthorOtherWorksState>(AuthorOtherWorksState.Idle)
@@ -447,7 +453,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
 
     fun loadGroup(groupId: Long, success: ((groupNames: String?) -> Unit)) {
         execute {
-            appDb.bookGroupDao.getGroupNames(groupId).joinToString(",")
+            groupGateway.groupNamesOf(groupId)
         }.onSuccess {
             success.invoke(it)
         }
@@ -618,7 +624,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
     fun registerBookTags(book: Book, tags: List<String>) {
         if (tags.isEmpty()) return
         execute {
-            val bookGroups = appDb.bookGroupDao.all
+            val bookGroups = groupGateway.allGroups()
                 .map { it.groupId }
                 .filter { it > 0 && book.group and it > 0L }
             if (bookGroups.isEmpty()) return@execute

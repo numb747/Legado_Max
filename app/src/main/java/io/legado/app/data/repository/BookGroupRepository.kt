@@ -38,6 +38,19 @@ class BookGroupRepository(
 
     override fun observeSelectableGroups(): Flow<List<BookGroup>> = bookGroupDao.flowSelect()
 
+    override suspend fun allGroups(): List<BookGroup> = bookGroupDao.all
+
+    override suspend fun groupById(groupId: Long): BookGroup? = bookGroupDao.getByID(groupId)
+
+    override suspend fun groupByName(groupName: String): BookGroup? = bookGroupDao.getByName(groupName)
+
+    override suspend fun userGroupMask(): Long = bookGroupDao.all
+        .filter { it.groupId > 0 }
+        .fold(0L) { acc, group -> acc or group.groupId }
+
+    override suspend fun groupNamesOf(bookGroupMask: Long): String =
+        bookGroupDao.getGroupNames(bookGroupMask).joinToString(",")
+
     override suspend fun canAddGroup(): Boolean = bookGroupDao.canAddGroup
 
     override suspend fun createGroup(

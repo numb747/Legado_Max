@@ -8,7 +8,9 @@ import io.legado.app.constant.AppLog
 import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
 import io.legado.app.data.appDb
+import io.legado.app.data.repository.BookGroupRepository
 import io.legado.app.data.repository.BookshelfRepository
+import io.legado.app.domain.gateway.BookGroupGateway
 import io.legado.app.domain.gateway.BookshelfGateway
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
@@ -36,6 +38,28 @@ class BookshelfManageViewModel(application: Application) : BaseViewModel(applica
      */
     val bookshelfGateway: BookshelfGateway =
         BookshelfRepository(appDb.bookDao, appDb.bookGroupDao)
+
+    /** 分组子域的数据入口 */
+    val groupGateway: BookGroupGateway =
+        BookGroupRepository(appDb, appDb.bookGroupDao, appDb.bookDao)
+
+    /** 按 id 取分组名，取不到时回退到 [fallback] */
+    fun loadGroupName(groupId: Long, fallback: String, onResult: (String) -> Unit) {
+        execute {
+            groupGateway.groupById(groupId)?.groupName ?: fallback
+        }.onSuccess {
+            onResult(it)
+        }
+    }
+
+    /** 按分组名找回 id；找不到返回 0（沿用既有口径） */
+    fun loadGroupIdByName(groupName: String, onResult: (Long) -> Unit) {
+        execute {
+            groupGateway.groupByName(groupName)?.groupId ?: 0L
+        }.onSuccess {
+            onResult(it)
+        }
+    }
 
     var groupId: Long = -1L
     var groupName: String? = null

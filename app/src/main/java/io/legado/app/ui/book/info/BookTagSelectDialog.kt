@@ -12,6 +12,8 @@ import io.legado.app.R
 import io.legado.app.base.BaseDialogFragment
 import io.legado.app.base.BaseViewModel
 import io.legado.app.data.appDb
+import io.legado.app.data.repository.BookGroupRepository
+import io.legado.app.domain.gateway.BookGroupGateway
 import io.legado.app.databinding.DialogBookTagEditBinding
 import io.legado.app.help.book.BookTagHelper
 import io.legado.app.help.book.BookTagManagement
@@ -110,6 +112,10 @@ class BookTagSelectDialog() : BaseDialogFragment(R.layout.dialog_book_tag_edit, 
 
     class ViewModel(application: Application) : BaseViewModel(application) {
 
+        /** 分组子域的数据入口。与其余 ViewModel 一致：没有铺 Hilt，按需构造并注入 DAO */
+        private val groupGateway: BookGroupGateway =
+            BookGroupRepository(appDb, appDb.bookGroupDao, appDb.bookDao)
+
         var customTag: String? = null
         var reusableTags: List<String> = emptyList()
         private var inited = false
@@ -125,7 +131,7 @@ class BookTagSelectDialog() : BaseDialogFragment(R.layout.dialog_book_tag_edit, 
                 // 可复用标签 = 现有分组的标签配置 + 书架上所有书籍已用的标签。
                 // 分组被删除后遗留的孤儿配置必须过滤：那些标签在管理页无法删除（分组已不在列表），
                 // 却会一直出现在这里的可选标签中
-                val validGroupIds = appDb.bookGroupDao.all.mapTo(HashSet()) { it.groupId }
+                val validGroupIds = groupGateway.allGroups().mapTo(HashSet()) { it.groupId }
                 val configuredTags = BookTagManagement
                     .pruneUnknownGroups(AppConfig.bookshelfGroupTags, validGroupIds)
                     .values

@@ -5,7 +5,9 @@ import androidx.lifecycle.MutableLiveData
 import io.legado.app.base.BaseViewModel
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
+import io.legado.app.data.repository.BookGroupRepository
 import io.legado.app.data.repository.BookRepository
+import io.legado.app.domain.gateway.BookGroupGateway
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.coroutine.Coroutine
@@ -28,6 +30,28 @@ class CacheViewModel(application: Application) : BaseViewModel(application) {
     // 缓存每本书的缓存文件大小
     val cacheSizes = hashMapOf<String, Long>()
     private val bookRepository = BookRepository()
+
+    /** 分组子域的数据入口。与其余 ViewModel 一致：没有铺 Hilt，按需构造并注入 DAO */
+    private val groupGateway: BookGroupGateway =
+        BookGroupRepository(appDb, appDb.bookGroupDao, appDb.bookDao)
+
+    /** 按 id 取分组名，取不到时回退到 [fallback]（调用方传 `R.string.no_group` 之类的文案） */
+    fun loadGroupName(groupId: Long, fallback: String, onResult: (String) -> Unit) {
+        execute {
+            groupGateway.groupById(groupId)?.groupName ?: fallback
+        }.onSuccess {
+            onResult(it)
+        }
+    }
+
+    /** 按分组名找回 id；找不到返回 0（沿用既有口径） */
+    fun loadGroupIdByName(groupName: String, onResult: (Long) -> Unit) {
+        execute {
+            groupGateway.groupByName(groupName)?.groupId ?: 0L
+        }.onSuccess {
+            onResult(it)
+        }
+    }
     
     // 用于检测是否是相同的书籍列表，避免重复加载
     private var lastLoadedBooksKey: String? = null

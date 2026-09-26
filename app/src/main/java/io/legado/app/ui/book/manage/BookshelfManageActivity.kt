@@ -15,7 +15,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import io.legado.app.R
 import io.legado.app.base.VMBaseActivity
 import io.legado.app.constant.AppLog
-import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.data.entities.BookSource
@@ -92,11 +91,8 @@ class BookshelfManageActivity :
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         viewModel.groupId = intent.getLongExtra("groupId", -1)
-        lifecycleScope.launch {
-            viewModel.groupName = withContext(IO) {
-                appDb.bookGroupDao.getByID(viewModel.groupId)?.groupName
-                    ?: getString(R.string.no_group)
-            }
+        viewModel.loadGroupName(viewModel.groupId, getString(R.string.no_group)) {
+            viewModel.groupName = it
             upTitle()
         }
         initSearchView()
@@ -259,9 +255,10 @@ class BookshelfManageActivity :
             else -> if (item.groupId == R.id.menu_group) {
                 viewModel.groupName = item.title.toString()
                 upTitle()
-                viewModel.groupId =
-                    appDb.bookGroupDao.getByName(item.title.toString())?.groupId ?: 0
-                upBookDataByGroupId()
+                viewModel.loadGroupIdByName(item.title.toString()) {
+                    viewModel.groupId = it
+                    upBookDataByGroupId()
+                }
             }
         }
         return super.onCompatOptionsItemSelected(item)

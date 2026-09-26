@@ -121,11 +121,8 @@ class CacheActivity : VMBaseActivity<ActivityCacheBookBinding, CacheViewModel>()
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         groupId = intent.getLongExtra("groupId", -1)
-        lifecycleScope.launch {
-            binding.titleBar.subtitle = withContext(IO) {
-                appDb.bookGroupDao.getByID(groupId)?.groupName
-                    ?: getString(R.string.no_group)
-            }
+        viewModel.loadGroupName(groupId, getString(R.string.no_group)) {
+            binding.titleBar.subtitle = it
         }
         initRecyclerView()
         initGroupData()
@@ -253,11 +250,15 @@ class CacheActivity : VMBaseActivity<ActivityCacheBookBinding, CacheViewModel>()
             R.id.menu_log -> showDialogFragment<AppLogDialog>()
             else -> if (item.groupId == R.id.menu_group) {
                 binding.titleBar.subtitle = item.title
-                groupId = appDb.bookGroupDao.getByName(item.title.toString())?.groupId ?: 0
+                viewModel.loadGroupIdByName(item.title.toString()) {
+                    groupId = it
+                    initBookData()
+                }
                 allBooks = emptyList()
                 searchKey = null
                 menu?.findItem(R.id.menu_search)?.collapseActionView()
-                initBookData()
+                // initBookData 由 loadGroupIdByName 的回调触发：groupId 现在是异步
+                // 取回的，在这里同步调用会拿着旧的分组 id 去加载
             }
         }
         return super.onCompatOptionsItemSelected(item)

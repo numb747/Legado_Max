@@ -29,6 +29,32 @@ interface BookGroupGateway {
     /** 观察可用于下拉选择的分组 */
     fun observeSelectableGroups(): kotlinx.coroutines.flow.Flow<List<BookGroup>>
 
+    /** 已存在的全部分组（一次性读取，用于位掩码过滤等非观察场景） */
+    suspend fun allGroups(): List<BookGroup>
+
+    /** 按 id 取分组，不存在返回 null */
+    suspend fun groupById(groupId: Long): BookGroup?
+
+    /** 按名称取分组，不存在返回 null（管理页的「切换分组」按名字找回 id） */
+    suspend fun groupByName(groupName: String): BookGroup?
+
+    /**
+     * 全部用户分组（`groupId > 0`）的位掩码并集。
+     *
+     * 书籍的 `group` 字段是位掩码，「这本书是否属于任何用户分组」只能靠这个并集判断
+     * （`book.group and mask == 0L`）。掩码怎么拼属于数据层的知识，UI 只消费结果——
+     * 这段 fold 原先在书架列表页（两个样式）与标签管理页各写一遍。
+     */
+    suspend fun userGroupMask(): Long
+
+    /**
+     * 取一本书命中的用户分组名，逗号分隔。
+     *
+     * `books.group` 是位掩码，所以「命中了哪些分组」只能由数据层解析——
+     * UI 拿到名字即可，不需要知道掩码怎么解。
+     */
+    suspend fun groupNamesOf(bookGroupMask: Long): String
+
     /** 分组是否还能新增（上限 64） */
     suspend fun canAddGroup(): Boolean
 

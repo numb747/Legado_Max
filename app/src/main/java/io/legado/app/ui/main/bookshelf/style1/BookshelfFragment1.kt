@@ -333,7 +333,9 @@ class BookshelfFragment1() :
                 val configured = AppConfig.bookshelfGroupTags[currentGroupId].orEmpty()
                 val hidden = AppConfig.bookshelfHiddenTags[currentGroupId].orEmpty()
                 val allBooks = appDb.bookDao.allTagInfos
-                val groupBooks = filterBooksByGroup(allBooks, currentGroupId)
+                val groupBooks = filterBooksByGroup(allBooks, currentGroupId) {
+                    viewModel.userGroupMask()
+                }
                 // 每本书的标签只解析一次，后续合并标签与统计数量复用
                 val parsedTags = groupBooks.map { BookTagHelper.parseSet(it.customTag) }
                 val existing = parsedTags.flatten()
@@ -376,9 +378,10 @@ class BookshelfFragment1() :
      * 根据 groupId 过滤书籍，逻辑与 [BookshelfTagManageViewModel.booksInGroup] 一致。
      * 默认分组（负数 ID）基于 [BookType] 筛选，用户分组（正数 ID）基于 group 位掩码筛选。
      */
-    private fun filterBooksByGroup(
+    private suspend fun filterBooksByGroup(
         books: List<io.legado.app.data.dao.BookTagInfo>,
         currentGroupId: Long,
+        userGroupMask: suspend () -> Long,
     ): List<io.legado.app.data.dao.BookTagInfo> = when (currentGroupId) {
         BookGroup.IdAll -> books
         BookGroup.IdLocal -> books.filter { it.type and BookType.local > 0 }
@@ -386,21 +389,19 @@ class BookshelfFragment1() :
         BookGroup.IdVideo -> books.filter { it.type and BookType.video > 0 }
         BookGroup.IdError -> books.filter { it.type and BookType.updateError > 0 }
         else -> {
-            val userGroupMask = appDb.bookGroupDao.all
-                .filter { it.groupId > 0 }
-                .fold(0L) { acc, group -> acc or group.groupId }
+            val mask = userGroupMask()
             when (currentGroupId) {
                 BookGroup.IdNetNone -> books.filter {
                     it.type and BookType.audio == 0 &&
                         it.type and BookType.video == 0 &&
                         it.type and BookType.local == 0 &&
-                        (it.group and userGroupMask) == 0L
+                        (it.group and mask) == 0L
                 }
                 BookGroup.IdLocalNone -> books.filter {
                     it.type and BookType.audio == 0 &&
                         it.type and BookType.video == 0 &&
                         it.type and BookType.local > 0 &&
-                        (it.group and userGroupMask) == 0L
+                        (it.group and mask) == 0L
                 }
                 else -> if (currentGroupId > 0) {
                     books.filter { it.group and currentGroupId > 0 }
