@@ -56,11 +56,39 @@ execute {
 3. **禁止 `GlobalScope`、禁止 `CoroutineScope(Dispatchers.Main + SupervisorJob())` 手动全局 scope。**
    需要 Application 级后台任务（如缓存清理、定时同步）用 **WorkManager**，不要用长生命周期协程硬扛。
 4. **禁止 `runBlocking` 出现在任何非测试代码中。**
+   唯一例外是被**同步 API 契约**钉死的位置，逐条列在 §2.1 白名单里；不在名单里的一律改掉。
 5. **`Coroutine<T>` 的坑（源码注释原话）：如果协程太快完成，回调可能不执行。**
    即 `onSuccess` 依赖"任务还没完成时挂上回调"这个时序。不要在 `execute { }` 返回后**另起一个延迟任务**再去挂 `.onSuccess`。回调必须在返回值的同步链上挂完。
    需要"启动后立刻返回、稍后再处理结果"的场景，改用 `executeLazy`（`CoroutineStart.LAZY`）或 `submit`。
 6. **取消跟随 Scope 走**：`viewModelScope` 在 ViewModel clear 时取消，`lifecycleScope` 在宿主销毁时取消。不要在 `onDestroy` 里手动 cancel 这些 scope。
    需要手动取消单个任务时，持有 `execute` 返回的 `Coroutine<T>` 实例调用其取消方法。
+
+### 2.1 `runBlocking` 豁免白名单
+
+判据是**调用点所在的 API 本身没有 suspend 变体**，且改造它要牵动第三方接口或跨模块契约。
+名单外的 `runBlocking` 一律视为违规。新增豁免必须在本文档登记，否则 review 打回。
+
+> 盘点于 2026-09-26。名单里的行号会随迭代漂移，以文件与函数名为准。
+
+| 位置 | 为什么不能改 |
+| --- | --- |
+| `lib/cronet/CronetCoroutineInterceptor.kt` `intercept` | OkHttp `Interceptor.intercept` 是同步契约，没有 suspend 变体。**另注**：此处 `runBlocking()` 未传超时上下文，内部 `withTimeout` 依赖 `chain.call().timeout()`；上游未设超时时 `timeout > 0` 为假会走 else 分支无限等，属于待修的独立问题 |
+| `ui/rss/read/ReadRssActivity.kt` `shouldInterceptRequest` | WebView 的 `shouldInterceptRequest` 必须同步返回 `WebResourceResponse?`。注意它在 WebView 内部线程（非主线程）被调用，阻塞的是 WebView 线程池而非 UI |
+| `ui/widget/dialog/BottomWebViewDialog.kt` `shouldInterceptRequest` | 同上 |
+| `api/ReaderProvider.kt` `insert` | `ContentProvider` 的同步契约（values 进、`Uri?` 出），改成 suspend 就要改 ContentProvider 契约本身 |
+| `web/HttpServer.kt` `serve` | NanoHTTPD 的回调是同步的，换异步要重启 server 或换 Web 框架 |
+| `help/AppWebDav.kt` `init` | `object` 初始化块由 JVM 同步执行，且内部 `upConfig()` 走网络。改成非阻塞要把 `authorization`/`defaultBookWebDav` 变成 `Deferred`，而它们在 `ReadBook`、`BookController`、`Backup` 等十余处被当非空对象同步使用 |
+| `model/remote/RemoteBookWebDav.kt` `init` | 构造函数不能是 suspend。与上一条同批改造，只改一边没用 |
+| `utils/RegexExtensions.kt` `replace` | 自研 `Coroutine.async` + `select { onTimeout }` 的组合，超时语义依赖同步阻塞（3 秒后重启应用）。调用方 `BookChapter.getDisplayTitle`、`ContentProcessor.getContent` 都是非 suspend 且被数十处调用，suspend 化是雪崩式改动 |
+| `model/SharedJsScope.kt` `resolveJsLibString` | 调用链深（`getScope` → `AnalyzeRule` 的 scope 解析）。改造前只能先加进程内内存缓存降低阻塞频率 |
+| `service/HttpReadAloudService.kt` `createDataSourceFactory` | ExoPlayer `DataSource.Factory#createDataSource` 是同步契约。已尽量降低影响：提前 `lifecycleScope.async` 预取，闭包内只做 `withTimeout` 有界等待 |
+| `help/JsExtensions.kt` 中 `runBlocking(context)` 的若干绑定 | Rhino JS 语言层面没有 await，JS 侧同步调用 `java.ajax(...)`。要清掉需给规则层提供 `*Await` 版本，属规则书写者的破坏性变更 |
+| `model/analyzeRule/AnalyzeUrl.kt` `getStrResponse` / `getResponse` / `getByteArray` / `getInputStream` | 上面那批 JS 绑定的同步桥接。对应的 `*Await` 版本已存在，清理路径是让 JS 绑定层改用 await 版 |
+| `model/analyzeRule/AnalyzeRule.kt` `getWebJsResult` / `reGetBook` / `refreshTocUrl` | 同上（`reGetBook`/`refreshTocUrl` 只能在 `preUpdateJs` 里调用） |
+| `api/controller/BookController.kt` 的 `getImg` / `refreshToc` / `getBookContent` | 调用方是 `ReaderProvider` 与 `HttpServer` 这两个同步边界（见上）。**注意 `getBookContent` 内有一个 30 秒轮询循环**，`runBlocking` + `delay` 会真占住一个线程 30 秒，应优先改成 `withTimeoutOrNull` |
+| `data/entities/BaseSource.kt` `refreshExplore` / `refreshJSLib` | 已有「禁止主线程」前置检查。但调用来源疑似 JS 绑定反射，动手前需先确认 |
+
+**已清理、不要回退**：`model/Debug.kt` 与 `utils/ToastUtils.kt` 的调试上报走 `DebugLogScope`（专门的进程级 scope，**不是** `GlobalScope`）；`model/ReadBook.kt` 用自身的 `MainScope()`；`Layout` 侧的追加任务用传入的宿主 scope。
 
 ## 3. Flow 使用位置
 
