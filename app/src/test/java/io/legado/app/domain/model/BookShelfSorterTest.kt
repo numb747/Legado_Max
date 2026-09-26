@@ -1,6 +1,6 @@
 package io.legado.app.domain.model
 
-import io.legado.app.data.dao.BookShelfDisplay
+import io.legado.app.domain.model.BookShelfItem
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -18,7 +18,7 @@ class BookShelfSorterTest {
         latestChapterTime: Long = 0L,
         durChapterTime: Long = 0L,
         order: Int = 0,
-    ) = BookShelfDisplay(
+    ) = BookShelfItem(
         bookUrl = "url://$name",
         origin = "origin",
         originName = "书源",
@@ -63,7 +63,7 @@ class BookShelfSorterTest {
         order = order,
     )
 
-    private fun names(items: List<BookShelfDisplay>) = items.map { it.name }
+    private fun names(items: List<BookShelfItem>) = items.map { it.name }
 
     @Test
     fun `NONE 档保持原序不动`() {
@@ -225,14 +225,14 @@ class BookShelfSorterTest {
         ).forEach { sort ->
             val displays = books.map { it.toDisplay() }
             assertEquals(
-                "档位 $sort 下 Book 与 BookShelfDisplay 的排序结果不一致",
+                "档位 $sort 下 Book 与 BookShelfItem 的排序结果不一致",
                 names(BookShelfSorter.sort(displays, sort)),
                 BookShelfSorter.sortBooks(books, sort).map { it.name },
             )
         }
     }
 
-    /** 从 Book 构造投影，只用于「两个重载口径一致」这一条断言 */
+    /** 从 Book 构造领域模型，只用于「两个重载口径一致」这一条断言 */
     private fun io.legado.app.data.entities.Book.toDisplay() = display(
         name = name,
         author = author,

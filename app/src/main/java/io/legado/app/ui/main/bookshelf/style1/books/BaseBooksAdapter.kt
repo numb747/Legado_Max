@@ -7,11 +7,10 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import io.legado.app.base.adapter.DiffRecyclerAdapter
 import io.legado.app.base.adapter.ItemViewHolder
-import io.legado.app.data.dao.BookShelfDisplay
+import io.legado.app.domain.model.BookShelfItem
 import io.legado.app.data.entities.Book
 
-abstract class BaseBooksAdapter<VB : ViewBinding>(context: Context) :
-    DiffRecyclerAdapter<BookShelfDisplay, VB>(context) {
+abstract class BaseBooksAdapter<VB : ViewBinding>(context: Context) : DiffRecyclerAdapter<BookShelfItem, VB>(context) {
 
     override val keepScrollPosition = true
 
@@ -22,32 +21,28 @@ abstract class BaseBooksAdapter<VB : ViewBinding>(context: Context) :
      * 移除了 getDisplayCover() 和 getUnreadChapterNum() 等计算型比较，
      * 改为在 getChangePayload 中按需比较底层字段。
      */
-    override val diffItemCallback: DiffUtil.ItemCallback<BookShelfDisplay> =
-        object : DiffUtil.ItemCallback<BookShelfDisplay>() {
+    override val diffItemCallback: DiffUtil.ItemCallback<BookShelfItem> =
+        object : DiffUtil.ItemCallback<BookShelfItem>() {
 
-            override fun areItemsTheSame(oldItem: BookShelfDisplay, newItem: BookShelfDisplay): Boolean {
-                return oldItem.name == newItem.name
-                        && oldItem.author == newItem.author
+            override fun areItemsTheSame(oldItem: BookShelfItem, newItem: BookShelfItem): Boolean = oldItem.name == newItem.name &&
+                oldItem.author == newItem.author
+
+            override fun areContentsTheSame(oldItem: BookShelfItem, newItem: BookShelfItem): Boolean = when {
+                oldItem.durChapterTime != newItem.durChapterTime -> false
+                oldItem.name != newItem.name -> false
+                oldItem.author != newItem.author -> false
+                oldItem.durChapterTitle != newItem.durChapterTitle -> false
+                oldItem.latestChapterTitle != newItem.latestChapterTitle -> false
+                oldItem.lastCheckCount != newItem.lastCheckCount -> false
+                oldItem.coverUrl != newItem.coverUrl -> false
+                oldItem.customCoverUrl != newItem.customCoverUrl -> false
+                oldItem.totalChapterNum != newItem.totalChapterNum -> false
+                oldItem.durChapterIndex != newItem.durChapterIndex -> false
+                oldItem.readConfig != newItem.readConfig -> false
+                else -> true
             }
 
-            override fun areContentsTheSame(oldItem: BookShelfDisplay, newItem: BookShelfDisplay): Boolean {
-                return when {
-                    oldItem.durChapterTime != newItem.durChapterTime -> false
-                    oldItem.name != newItem.name -> false
-                    oldItem.author != newItem.author -> false
-                    oldItem.durChapterTitle != newItem.durChapterTitle -> false
-                    oldItem.latestChapterTitle != newItem.latestChapterTitle -> false
-                    oldItem.lastCheckCount != newItem.lastCheckCount -> false
-                    oldItem.coverUrl != newItem.coverUrl -> false
-                    oldItem.customCoverUrl != newItem.customCoverUrl -> false
-                    oldItem.totalChapterNum != newItem.totalChapterNum -> false
-                    oldItem.durChapterIndex != newItem.durChapterIndex -> false
-                    oldItem.readConfig != newItem.readConfig -> false
-                    else -> true
-                }
-            }
-
-            override fun getChangePayload(oldItem: BookShelfDisplay, newItem: BookShelfDisplay): Any? {
+            override fun getChangePayload(oldItem: BookShelfItem, newItem: BookShelfItem): Any? {
                 val bundle = bundleOf()
                 if (oldItem.name != newItem.name) {
                     bundle.putString("name", newItem.name)
@@ -64,11 +59,11 @@ abstract class BaseBooksAdapter<VB : ViewBinding>(context: Context) :
                 if (oldItem.coverUrl != newItem.coverUrl || oldItem.customCoverUrl != newItem.customCoverUrl) {
                     bundle.putString("cover", newItem.getDisplayCover())
                 }
-                if (oldItem.lastCheckCount != newItem.lastCheckCount
-                    || oldItem.durChapterTime != newItem.durChapterTime
-                    || oldItem.totalChapterNum != newItem.totalChapterNum
-                    || oldItem.durChapterIndex != newItem.durChapterIndex
-                    || oldItem.readConfig != newItem.readConfig
+                if (oldItem.lastCheckCount != newItem.lastCheckCount ||
+                    oldItem.durChapterTime != newItem.durChapterTime ||
+                    oldItem.totalChapterNum != newItem.totalChapterNum ||
+                    oldItem.durChapterIndex != newItem.durChapterIndex ||
+                    oldItem.readConfig != newItem.readConfig
                 ) {
                     bundle.putBoolean("refresh", true)
                 }
@@ -78,7 +73,6 @@ abstract class BaseBooksAdapter<VB : ViewBinding>(context: Context) :
                 if (bundle.isEmpty) return null
                 return bundle
             }
-
         }
 
     override fun onViewRecycled(holder: ItemViewHolder) {

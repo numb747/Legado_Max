@@ -15,10 +15,6 @@ import io.legado.app.data.entities.BookSource
 import io.legado.app.help.book.isNotShelf
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlin.math.max
-import kotlin.math.min
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 
 /**
  * 轻量书架键数据类
@@ -42,7 +38,11 @@ data class ShelfKey(
  * SQL 层面已包含 `WHERE (type & notShelf) = 0` 过滤和 `ORDER BY` 排序，
  * 避免在内存中做过滤和排序。
  *
+ * 纯投影类型，只有字段——展示相关的派生行为（阅读进度、未读章数、简介纯文本等）
+ * 已搬到领域模型 `domain.model.BookShelfItem`，UI 层用那个。
+ *
  * @see BookDao.flowShelfByGroup
+ * @see io.legado.app.domain.model.BookShelfItem
  */
 @TypeConverters(Book.Converters::class)
 data class BookShelfDisplay(
@@ -71,111 +71,7 @@ data class BookShelfDisplay(
     val canUpdate: Boolean,
     val order: Int,
     val readConfig: Book.ReadConfig?,
-) {
-    val isLocal: Boolean
-        get() {
-            if (type == 0) {
-                return origin == BookType.localTag || origin.startsWith(BookType.webDavTag)
-            }
-            return type and BookType.local > 0
-        }
-
-    val isAudio: Boolean
-        get() = type and BookType.audio > 0
-
-    val isVideo: Boolean
-        get() = type and BookType.video > 0
-
-    val isImage: Boolean
-        get() = type and BookType.image > 0
-
-    fun getDisplayCover(): String? = if (customCoverUrl.isNullOrEmpty()) coverUrl else customCoverUrl
-
-    fun getDisplayIntro(): String? = if (customIntro.isNullOrEmpty()) intro else customIntro
-
-    /**
-     * 获取简介的纯文本内容，用于书架列表等仅支持纯文本的场景。
-     * 处理带格式标记的简介：<usehtml>、<md>、<useweb>
-     */
-    fun getDisplayIntroPlainText(): String {
-        val displayIntro = getDisplayIntro()?.trim() ?: return ""
-        return when {
-            displayIntro.startsWith("<useweb>") || displayIntro.startsWith("<usehtml>") -> {
-                val html = displayIntro.substringAfter('>')
-                io.legado.app.utils.HtmlFormatter.formatToPlainText(html)
-            }
-            displayIntro.startsWith("<md>") -> {
-                val md = displayIntro.removePrefix("<md>")
-                io.legado.app.utils.StringUtils.removeMdFormat(md)
-            }
-            else -> displayIntro
-        }
-    }
-
-    fun getUnreadChapterNum(): Int = max(simulatedTotalChapterNum() - durChapterIndex - 1, 0)
-
-    /**
-     * 阅读进度 0..1；null = 未读（从未打开）。
-     * 单章书（总章 <= 1）已读即 1f（无章内位置信息时的兜底）；
-     * 多章书按章节索引占比计算。供书架"显示阅读进度"使用。
-     */
-    fun readProgress(): Float? {
-        if (durChapterIndex == 0 && durChapterPos == 0) return null
-        if (totalChapterNum <= 1) return 1f
-        return (durChapterIndex.toFloat() / (totalChapterNum - 1)).coerceIn(0f, 1f)
-    }
-
-    private fun simulatedTotalChapterNum(): Int {
-        return if (readSimulating()) {
-            val currentDate = LocalDate.now()
-            val daysPassed = ChronoUnit.DAYS.between(
-                readConfig?.startDate ?: return totalChapterNum,
-                currentDate,
-            ).toInt() + 1
-            val chaptersToUnlock =
-                max(0, (readConfig?.startChapter ?: 0) + (daysPassed * (readConfig?.dailyChapters ?: 0)))
-            min(totalChapterNum, chaptersToUnlock)
-        } else {
-            totalChapterNum
-        }
-    }
-
-    private fun readSimulating(): Boolean = readConfig?.readSimulating == true
-
-    /**
-     * 转换为最小化 [Book] 对象，用于书架点击打开阅读界面。
-     *
-     * 包含 [startActivityForBook] 所需的全部字段（type、origin、bookUrl），
-     * 但省略了 tocUrl、charset 等阅读界面内部会自行加载的字段。
-     */
-    fun toMinimalBook(): Book = Book(
-        bookUrl = bookUrl,
-        origin = origin,
-        originName = originName,
-        name = name,
-        author = author,
-        kind = kind,
-        customTag = customTag,
-        intro = intro,
-        customIntro = customIntro,
-        coverUrl = coverUrl,
-        customCoverUrl = customCoverUrl,
-        wordCount = wordCount,
-        type = type,
-        group = group,
-        latestChapterTitle = latestChapterTitle,
-        latestChapterTime = latestChapterTime,
-        lastCheckCount = lastCheckCount,
-        totalChapterNum = totalChapterNum,
-        durChapterTitle = durChapterTitle,
-        durChapterIndex = durChapterIndex,
-        durChapterPos = durChapterPos,
-        durChapterTime = durChapterTime,
-        canUpdate = canUpdate,
-        order = order,
-        readConfig = readConfig,
-    )
-}
+)
 
 /**
  * 书数据访问接口

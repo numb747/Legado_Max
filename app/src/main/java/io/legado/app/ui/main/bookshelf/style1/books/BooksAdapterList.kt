@@ -10,7 +10,8 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import com.google.android.flexbox.FlexboxLayout
 import io.legado.app.base.adapter.ItemViewHolder
-import io.legado.app.data.dao.BookShelfDisplay
+import io.legado.app.domain.model.BookShelfItem
+import io.legado.app.domain.model.toMinimalBook
 import io.legado.app.databinding.ItemBookshelfListBinding
 import io.legado.app.help.book.BookTagMatcher
 import io.legado.app.help.book.toSmartTagSnapshot
@@ -49,7 +50,7 @@ class BooksAdapterList(
     override fun convert(
         holder: ItemViewHolder,
         binding: ItemBookshelfListBinding,
-        item: BookShelfDisplay,
+        item: BookShelfItem,
         payloads: MutableList<Any>,
     ) = binding.run {
         if (payloads.isEmpty()) {
@@ -100,7 +101,7 @@ class BooksAdapterList(
         }
     }
 
-    private fun upRefresh(binding: ItemBookshelfListBinding, item: BookShelfDisplay) {
+    private fun upRefresh(binding: ItemBookshelfListBinding, item: BookShelfItem) {
         if (!item.isLocal && callBack.isUpdate(item.bookUrl)) {
             binding.bvUnread.invisible()
             binding.rlLoading.visible()
@@ -115,7 +116,7 @@ class BooksAdapterList(
         }
     }
 
-    private fun upLastUpdateTime(binding: ItemBookshelfListBinding, item: BookShelfDisplay) {
+    private fun upLastUpdateTime(binding: ItemBookshelfListBinding, item: BookShelfItem) {
         if (AppConfig.showLastUpdateTime && !item.isLocal) {
             val time = item.latestChapterTime.toTimeAgo()
             if (binding.tvLastUpdateTime.text != time) {
@@ -126,7 +127,7 @@ class BooksAdapterList(
         }
     }
 
-    private fun upReadProgress(binding: ItemBookshelfListBinding, item: BookShelfDisplay) {
+    private fun upReadProgress(binding: ItemBookshelfListBinding, item: BookShelfItem) {
         val progress = if (AppConfig.showBookshelfReadProgress) item.readProgress() else null
         if (progress == null) {
             binding.pbReadProgress.gone()
@@ -145,7 +146,7 @@ class BooksAdapterList(
     }
 
     /** 更新简介和标签的显示状态 */
-    private fun upMoreInfo(binding: ItemBookshelfListBinding, item: BookShelfDisplay) {
+    private fun upMoreInfo(binding: ItemBookshelfListBinding, item: BookShelfItem) {
         // 显示标签（使用 FlexboxLayout，每个标签有外框）
         if (AppConfig.showMoreInfoInList && AppConfig.showCategoryInfoInList) {
             binding.flexboxTags.visible()
@@ -170,7 +171,7 @@ class BooksAdapterList(
      * 顺序固定为「书籍标签 → 字数 → 分类」：书籍标签（自定义标签 + 智能标签）优先显示，
      * 带菱形前缀以便与字数/分类等其他信息区分；其余信息仍然照旧全部展示。
      */
-    private fun updateTagViews(flexboxLayout: FlexboxLayout, item: BookShelfDisplay) {
+    private fun updateTagViews(flexboxLayout: FlexboxLayout, item: BookShelfItem) {
         flexboxLayout.removeAllViews()
 
         // 优先显示书籍标签，菱形前缀用于与其他信息区分

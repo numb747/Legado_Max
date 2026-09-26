@@ -1,6 +1,5 @@
 package io.legado.app.domain.model
 
-import io.legado.app.data.dao.BookShelfDisplay
 import io.legado.app.data.entities.Book
 import io.legado.app.utils.cnCompare
 
@@ -69,7 +68,7 @@ enum class BookShelfSort {
  * ## 为什么按「排序键」而不是两个逐档 `when`
  *
  * 书架有两条取数路径且返回类型不同：列表页走 `flowShelfByGroup`（SQL 投影
- * [BookShelfDisplay]），书架管理页走 `flowByGroup`（完整 [Book] 实体，需要可编辑）。
+ * [BookShelfItem]），书架管理页走 `flowByGroup`（完整 [Book] 实体，需要可编辑）。
  * 若照搬成两个逐档 `when`，七个档位会在同文件里重复两遍，改一档要同步改两处。
  * 所以这里只定义一次**排序键**，两个入口共用同一个泛型实现。
  *
@@ -83,7 +82,7 @@ object BookShelfSorter {
      * [BookShelfSort.NONE] 返回原序：SQL 已排好，内存再排一次既浪费又会让同毫秒的
      * 书顺序抖动。
      */
-    fun sort(books: List<BookShelfDisplay>, sort: BookShelfSort): List<BookShelfDisplay> = sortBy(books, sort) { keyOf(it, sort) }
+    fun sort(books: List<BookShelfItem>, sort: BookShelfSort): List<BookShelfItem> = sortBy(books, sort) { keyOf(it, sort) }
 
     /**
      * 按 [sort] 排序完整实体（书架管理页）。
@@ -111,7 +110,7 @@ object BookShelfSorter {
     }
 
     /** 投影类型与实体共用的键口径：同一档位在两处必须取同一列 */
-    private fun keyOf(item: BookShelfDisplay, sort: BookShelfSort): Comparable<*> = when (sort) {
+    private fun keyOf(item: BookShelfItem, sort: BookShelfSort): Comparable<*> = when (sort) {
         BookShelfSort.LATEST_CHAPTER_TIME -> item.latestChapterTime
         BookShelfSort.NAME -> item.name.cnKey()
         BookShelfSort.ORDER -> item.order

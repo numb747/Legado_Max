@@ -6,7 +6,8 @@ import android.view.ViewGroup
 import androidx.core.graphics.ColorUtils
 import androidx.viewbinding.ViewBinding
 import io.legado.app.base.adapter.ItemViewHolder
-import io.legado.app.data.dao.BookShelfDisplay
+import io.legado.app.domain.model.BookShelfItem
+import io.legado.app.domain.model.toMinimalBook
 import io.legado.app.databinding.ItemBookshelfGrid2Binding
 import io.legado.app.databinding.ItemBookshelfGridBinding
 import io.legado.app.help.config.AppConfig
@@ -36,7 +37,7 @@ class BooksAdapterGrid(context: Context, private val callBack: CallBack) : BaseB
     override fun convert(
         holder: ItemViewHolder,
         binding: ViewBinding,
-        item: BookShelfDisplay,
+        item: BookShelfItem,
         payloads: MutableList<Any>,
     ) {
         when (binding) {
@@ -92,7 +93,7 @@ class BooksAdapterGrid(context: Context, private val callBack: CallBack) : BaseB
         }
     }
 
-    private fun upRefresh(binding: ViewBinding, item: BookShelfDisplay) {
+    private fun upRefresh(binding: ViewBinding, item: BookShelfItem) {
         when (binding) {
             is ItemBookshelfGridBinding -> binding.run {
                 if (!item.isLocal && callBack.isUpdate(item.bookUrl)) {
@@ -125,7 +126,7 @@ class BooksAdapterGrid(context: Context, private val callBack: CallBack) : BaseB
         }
     }
 
-    private fun upReadProgress(binding: ViewBinding, item: BookShelfDisplay) {
+    private fun upReadProgress(binding: ViewBinding, item: BookShelfItem) {
         val progress = if (AppConfig.showBookshelfReadProgress) item.readProgress() else null
         val pb = when (binding) {
             is ItemBookshelfGridBinding -> binding.pbReadProgress

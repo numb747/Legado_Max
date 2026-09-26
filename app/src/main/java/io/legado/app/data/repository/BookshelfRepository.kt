@@ -6,6 +6,7 @@ import io.legado.app.data.dao.BookShelfDisplay
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.domain.gateway.BookshelfGateway
+import io.legado.app.domain.model.BookShelfItem
 import io.legado.app.domain.model.BookShelfSort
 import io.legado.app.domain.model.BookShelfSorter
 import kotlinx.coroutines.flow.Flow
@@ -28,7 +29,10 @@ class BookshelfRepository(
     override fun observeShelfByGroup(
         groupId: Long,
         sort: BookShelfSort,
-    ): Flow<List<BookShelfDisplay>> = bookDao.flowShelfByGroup(groupId).map { displays -> BookShelfSorter.sort(displays, sort) }
+    ): Flow<List<BookShelfItem>> = bookDao.flowShelfByGroup(groupId).map { displays ->
+        // 先映射到领域模型再排序：排序键定义在 BookShelfItem 上
+        BookShelfSorter.sort(displays.map { it.toBookShelfItem() }, sort)
+    }
 
     override fun observeBooksByGroup(groupId: Long): Flow<List<Book>> = bookDao.flowByGroup(groupId)
 
@@ -36,3 +40,38 @@ class BookshelfRepository(
 
     override fun observeSelectableGroups(): Flow<List<BookGroup>> = bookGroupDao.flowSelect()
 }
+
+/**
+ * 投影类型到领域模型的映射。
+ *
+ * 按 `repository-rules.md` §3.1 的做法，转换函数以私有扩展放在 Repository 内
+ * （对齐 `HomepageModulesRepository` 的 `HomepageModule.toModuleItem()`）。
+ * 字段一一对应；派生行为（阅读进度、未读章数等）在 [BookShelfItem] 上。
+ */
+private fun BookShelfDisplay.toBookShelfItem(): BookShelfItem = BookShelfItem(
+    bookUrl = bookUrl,
+    origin = origin,
+    originName = originName,
+    name = name,
+    author = author,
+    kind = kind,
+    customTag = customTag,
+    intro = intro,
+    customIntro = customIntro,
+    coverUrl = coverUrl,
+    customCoverUrl = customCoverUrl,
+    wordCount = wordCount,
+    type = type,
+    group = group,
+    latestChapterTitle = latestChapterTitle,
+    latestChapterTime = latestChapterTime,
+    lastCheckCount = lastCheckCount,
+    totalChapterNum = totalChapterNum,
+    durChapterTitle = durChapterTitle,
+    durChapterIndex = durChapterIndex,
+    durChapterPos = durChapterPos,
+    durChapterTime = durChapterTime,
+    canUpdate = canUpdate,
+    order = order,
+    readConfig = readConfig,
+)

@@ -7,7 +7,8 @@ import androidx.core.graphics.ColorUtils
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import io.legado.app.base.adapter.ItemViewHolder
-import io.legado.app.data.dao.BookShelfDisplay
+import io.legado.app.domain.model.BookShelfItem
+import io.legado.app.domain.model.toMinimalBook
 import io.legado.app.databinding.ItemBookshelfList2Binding
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.accentColor
@@ -26,7 +27,7 @@ class BooksAdapterList2(
     context: Context,
     private val fragment: Fragment,
     private val callBack: CallBack,
-    private val lifecycle: Lifecycle
+    private val lifecycle: Lifecycle,
 ) : BaseBooksAdapter<ItemBookshelfList2Binding>(context) {
 
     private companion object {
@@ -34,9 +35,7 @@ class BooksAdapterList2(
         const val TRACK_ALPHA = 64
     }
 
-    override fun getViewBinding(parent: ViewGroup): ItemBookshelfList2Binding {
-        return ItemBookshelfList2Binding.inflate(inflater, parent, false)
-    }
+    override fun getViewBinding(parent: ViewGroup): ItemBookshelfList2Binding = ItemBookshelfList2Binding.inflate(inflater, parent, false)
 
     /**
      * 方案E：取消封面图片加载
@@ -48,8 +47,8 @@ class BooksAdapterList2(
     override fun convert(
         holder: ItemViewHolder,
         binding: ItemBookshelfList2Binding,
-        item: BookShelfDisplay,
-        payloads: MutableList<Any>
+        item: BookShelfItem,
+        payloads: MutableList<Any>,
     ) = binding.run {
         if (payloads.isEmpty()) {
             // 根据配置控制书籍外边框显示和间距
@@ -57,7 +56,10 @@ class BooksAdapterList2(
                 root.background = context.bookBorderBackground
                 root.setPadding(8.dpToPx(), 8.dpToPx(), 8.dpToPx(), 8.dpToPx())
                 (root.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(
-                    4.dpToPx(), 4.dpToPx(), 4.dpToPx(), 4.dpToPx()
+                    4.dpToPx(),
+                    4.dpToPx(),
+                    4.dpToPx(),
+                    4.dpToPx(),
                 )
             } else {
                 root.background = null
@@ -93,7 +95,7 @@ class BooksAdapterList2(
         }
     }
 
-    private fun upRefresh(binding: ItemBookshelfList2Binding, item: BookShelfDisplay) {
+    private fun upRefresh(binding: ItemBookshelfList2Binding, item: BookShelfItem) {
         if (!item.isLocal && callBack.isUpdate(item.bookUrl)) {
             binding.bvUnread.invisible()
             binding.rlLoading.visible()
@@ -108,7 +110,7 @@ class BooksAdapterList2(
         }
     }
 
-    private fun upLastUpdateTime(binding: ItemBookshelfList2Binding, item: BookShelfDisplay) {
+    private fun upLastUpdateTime(binding: ItemBookshelfList2Binding, item: BookShelfItem) {
         if (AppConfig.showLastUpdateTime && !item.isLocal) {
             val time = item.latestChapterTime.toTimeAgo()
             if (binding.tvLastUpdateTime.text != time) {
@@ -119,7 +121,7 @@ class BooksAdapterList2(
         }
     }
 
-    private fun upReadProgress(binding: ItemBookshelfList2Binding, item: BookShelfDisplay) {
+    private fun upReadProgress(binding: ItemBookshelfList2Binding, item: BookShelfItem) {
         val progress = if (AppConfig.showBookshelfReadProgress) item.readProgress() else null
         if (progress == null) {
             binding.pbReadProgress.gone()
@@ -128,7 +130,7 @@ class BooksAdapterList2(
             // 未读轨道跟随主题强调色（半透明），避免默认轨道色与主题色脱节
             binding.pbReadProgress.setIndicatorColor(binding.pbReadProgress.context.accentColor)
             binding.pbReadProgress.setTrackColor(
-                ColorUtils.setAlphaComponent(binding.pbReadProgress.context.accentColor, TRACK_ALPHA)
+                ColorUtils.setAlphaComponent(binding.pbReadProgress.context.accentColor, TRACK_ALPHA),
             )
             binding.pbReadProgress.visible()
             binding.pbReadProgress.progress = (progress * 100).toInt()

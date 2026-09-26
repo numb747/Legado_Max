@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.annotation.StringRes
 import io.legado.app.R
 import io.legado.app.constant.BookType
-import io.legado.app.data.dao.BookShelfDisplay
+import io.legado.app.domain.model.BookShelfItem
 import io.legado.app.data.dao.BookTagInfo
 import io.legado.app.data.entities.Book
 
@@ -22,7 +22,7 @@ object SmartTag {
     /**
      * 规则判定所需的书籍字段快照。
      *
-     * 只有这些字段参与智能标签判定，因此书架轻量查询结果（[BookShelfDisplay]、
+     * 只有这些字段参与智能标签判定，因此书架轻量查询结果（[BookShelfItem]、
      * [BookTagInfo]）也能直接使用，无需再查完整 [Book]。
      */
     data class Snapshot(
@@ -181,7 +181,7 @@ fun Book.toSmartTagSnapshot(): SmartTag.Snapshot = SmartTag.Snapshot(
     canUpdate = canUpdate,
 )
 
-fun BookShelfDisplay.toSmartTagSnapshot(): SmartTag.Snapshot = SmartTag.Snapshot(
+fun BookShelfItem.toSmartTagSnapshot(): SmartTag.Snapshot = SmartTag.Snapshot(
     type = type,
     origin = origin,
     totalChapterNum = totalChapterNum,
